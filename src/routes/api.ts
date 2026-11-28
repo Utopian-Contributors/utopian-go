@@ -13,6 +13,7 @@ import { rateLimit } from "../lib/rateLimit";
 import { isSignature, signatureStatus } from "../lib/txStatus";
 import { MAX_ASSETS, fetchAssets } from "../lib/tokens/asset";
 import { tokenDetail } from "../lib/tokens/detail";
+import { LiveQuote, livePrices, watchPrices, watcherCount } from "../lib/tokens/live";
 import { walletTokenPath, walletTokenTitle } from "../seo";
 import { ensureFavicon, faviconFile, faviconTint } from "../lib/tokens/favicons";
 import { tintOf } from "../lib/tokens/icons";
@@ -60,7 +61,7 @@ export const apiRouter = Router();
  */
 const jsonBody = express.json({ limit: "1kb" });
 
-/** /api/assets's list of mints: fifty addresses are about 2.5 KB. */
+/** /api/assets's list of mints: fifty addresses are about 2.5 KB; /api/prices/live's sixty, 2.9. */
 const listBody = express.json({ limit: "4kb" });
 
 /** /api/entries's basis: a position for each of fifty holdings, under 4 KB, and the mints given up on. */
@@ -654,6 +655,63 @@ apiRouter.get("/api/quotes", searchLimit, (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "public, max-age=30");
   res.json({ tokens: quoteMints(mints) });
 });
+
+/** Every mint a wallet page shows at once worth ticking: holdings first, then the rest. */
+const MAX_LIVE = 60;
+/** Pages ticking at once across the server; past this a new one is told to come back. */
+const MAX_LIVE_PAGES = 2_000;
+/** Proxies drop a quiet connection; a comment line this often keeps it open. */
+const LIVE_PING_MS = 20_000;
+/** A page reopens its stream whenever the set of mints on show changes, so this is opens, not ticks. */
+const liveLimit = rateLimit({ perMinute: 60, burst: 30 });
+
+/**
+ * The wallet page's prices as they move, as server-sent events over a POST
+ * (client/wallet/live.js reads it with fetch). POST, as /api/holdings is,
+ * because the mints asked for are mostly what one wallet holds: in a query
+ * string they would put that wallet's fingerprint in the request log.
+ *
+ * First a `p` event with every price known now, then one with whichever moved
+ * at each tick (lib/tokens/live.ts): `{ mint: [price, change24h?] }`.
+ */
+apiRouter.post(
+  "/api/prices/live",
+  liveLimit,
+  // Sixty addresses are about 2.9 KB, as /api/assets's fifty are 2.5.
+  readList,
+  (req: Request, res: Response) => {
+    const raw: unknown = req.body?.mints;
+    const mints = new Set((Array.isArray(raw) ? raw : []).filter((m): m is string => typeof m === "string" && isPubkey(m)));
+    if (!mints.size || mints.size > MAX_LIVE) {
+      res.status(400).json({ error: "Invalid mints." });
+      return;
+    }
+    if (watcherCount() >= MAX_LIVE_PAGES) {
+      res.status(503).setHeader("Retry-After", "30").json({ error: "Busy." });
+      return;
+    }
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    // no-transform keeps compression() off it, which would hold each event back in its buffer.
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+
+    const send = (quotes: Map<string, LiveQuote>) => {
+      const out: Record<string, [number] | [number, number]> = {};
+      for (const [m, q] of quotes) out[m] = q.change24h == null ? [q.price] : [q.price, q.change24h];
+      res.write(`event: p\ndata: ${JSON.stringify(out)}\n\n`);
+    };
+    send(livePrices(mints));
+    const stop = watchPrices(mints, send, () => res.end());
+    const ping = setInterval(() => res.write(":\n\n"), LIVE_PING_MS);
+    // res, not req: a POST's request closes as soon as its body has been read.
+    res.on("close", () => {
+      clearInterval(ping);
+      stop();
+    });
+  },
+);
 
 /** A 256-character draft names at most this many tickers worth asking about. */
 const MAX_DRAFT_TICKERS = 20;

@@ -388,7 +388,10 @@ export function priceChart(t, fig, move, box) {
     return paint(t.price, (last / first - 1) * 100, last - first, since(range));
   }
 
+  /** While a finger or pointer is on the line, the figure is the line's, and a tick waits. */
+  let scrub = false;
   const line = lineChart(box, (i) => {
+    scrub = i >= 0;
     if (i < 0 || !shown) return void rest();
     const [first, at] = [shown.v[0], shown.v[i]];
     paint(at, (at / first - 1) * 100, at - first, when(shown, shown.v.length, i));
@@ -401,6 +404,13 @@ export function priceChart(t, fig, move, box) {
   }
 
   drawShown();
+  // A price as it moves (client/rows/live.js): the figure and its move, the line as drawn.
+  box.dataset.mint = t.mint;
+  box.tick = (price, change24h) => {
+    t.price = price;
+    t.change24h = change24h ?? t.change24h;
+    if (!scrub) rest();
+  };
   if (!day) return null;
   return rangeTabs(range, async (next) => {
     range = next;

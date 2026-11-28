@@ -72,6 +72,15 @@ export const TOKEN_INDEX_INTERVAL_MS = 3_600_000;
  */
 export const TOKEN_PRICE_TTL_MS = 60_000;
 
+/** Jupiter Price v3 on the keyless tier: up to 50 mints a call, priced at a named block. */
+export const JUP_PRICE_ENDPOINT = "https://lite-api.jup.ag/price/v3";
+
+/** How often the wallet page's watched prices are asked for (lib/tokens/live.ts): 12 calls a minute. */
+export const LIVE_PRICE_MS = 5_000;
+
+/** Mints in one Price v3 call; its own ceiling. */
+export const LIVE_PRICE_BATCH = 50;
+
 /** Live price fetches are best-effort; never let one hang a search. */
 export const TOKEN_PRICE_TIMEOUT_MS = 4_000;
 

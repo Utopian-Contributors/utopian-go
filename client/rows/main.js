@@ -6,10 +6,13 @@
  * request later. The cards themselves stay in wallet/main.js, which knows
  * which token is open, and come in through `card`.
  *
+ * The page's live prices ride here too (live.js), for the same guardrail.
+ *
  * Published as a global rather than imported, because js/lazy.js fetches
  * bundles as plain scripts.
  */
 import { el } from "../js/dom.js";
+import { ticker } from "./live.js";
 
 /** Cards added to a featured row at a time, the server's page (FEATURED_PAGE). */
 const FEATURED_PAGE = 20;
@@ -86,4 +89,4 @@ function featuredRow(key, box, card, edges) {
   void near();
 }
 
-window.__rows = { featured: featuredRow, age };
+window.__rows = { featured: featuredRow, age, ticker };

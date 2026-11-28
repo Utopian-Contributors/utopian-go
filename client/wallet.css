@@ -2225,3 +2225,32 @@ body.wl-loading .wl-sk { color: var(--f); }
     opacity: 0.4;
   }
 }
+
+/* —— A price that just ticked (wallet/main.js flash) ——
+   The figure takes the move's colour and fades back to its own. */
+.lv-up {
+  animation: lv-up 1.2s ease-out;
+}
+
+.lv-dn {
+  animation: lv-dn 1.2s ease-out;
+}
+
+@keyframes lv-up {
+  from {
+    color: var(--go);
+  }
+}
+
+@keyframes lv-dn {
+  from {
+    color: var(--dn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lv-up,
+  .lv-dn {
+    animation: none;
+  }
+}

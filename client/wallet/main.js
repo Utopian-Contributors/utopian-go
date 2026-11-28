@@ -1083,24 +1083,6 @@ function remember(d) {
   seenList.scrollLeft = 0;
 }
 
-/** The kept cards' prices are as of their last view; today's replace them. */
-async function freshenSeen() {
-  if (!seen.length) return;
-  try {
-    const res = await fetch(`/api/quotes?m=${seen.map((t) => t.mint).join(",")}`, { headers: { Accept: "application/json" } });
-    if (!res.ok) return;
-    const now = new Map(((await res.json()).tokens ?? []).map((t) => [t.mint, t]));
-    seen = seen.map((t) => {
-      const q = now.get(t.mint);
-      return q ? { ...t, price: q.price, change24h: q.change24h, icon: q.icon } : t;
-    });
-    keepSeen(seen);
-    paintSeen();
-  } catch {
-    // The kept prices stand.
-  }
-}
-
 $("wl-rvx").addEventListener("click", () => {
   seen = [];
   keepSeen(seen);
@@ -1114,9 +1096,11 @@ $("wl-rvx").addEventListener("click", () => {
 function paintFeatured() {
   const boxes = [$("wl-mv"), $("wl-nw")];
   load("rw", "__rows").then(
-    ({ featured, age }) => {
+    ({ featured, age, ticker: tick }) => {
       featured("movers", boxes[0], (t) => tokenCard(t, `${fiat(t.volume)} vol`), edges);
       featured("new", boxes[1], (t) => tokenCard(t, t.bornAt ? `${age(t.bornAt)} old` : ""), edges);
+      // Prices as they move, for whatever the portfolio, a list, a card or the drawer shows.
+      tick(mine, paintEntry, redraw, [list, topList, seenList, side, ...boxes]);
     },
     () => {
       for (const box of boxes) box.replaceChildren(el("p", { class: "wl-n", text: "Could not load these." }));
@@ -1124,8 +1108,27 @@ function paintFeatured() {
   );
 }
 
+/* —— Live prices ——
+   Every figure on the page priced from one stream: the portfolio, its rows
+   and breakdown, the lists, the cards and the drawer, each patched in place,
+   with a short flash the way a ticker shows a move. All but the breakdown
+   and the line ride rows.js (client/rows/live.js), for the first flight. */
+
+/** The portfolio on show, if one is: the ticker prices it first, and finds the rest on the page. */
+const mine = () => (portfolioBox.hidden ? null : shown);
+
+/**
+ * The portfolio repriced by the ticker: its breakdown and line drawn again,
+ * the breakdown only while none of its rows has focus, which a redraw would
+ * take; the next tick catches it up.
+ */
+function redraw() {
+  if (!$("wl-bk").contains(document.activeElement)) breakdown.paint(shown);
+  paintTotal();
+}
+
+// The kept cards' prices are as of their last view; the stream's first answer replaces them.
 paintSeen();
-void freshenSeen();
 paintFeatured();
 
 mountAccount($("ac"), {

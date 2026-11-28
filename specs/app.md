@@ -652,6 +652,18 @@ moment; picking one
 brings its line forward, shows its worth in the figure, and narrows the holdings to it. With
 one or two kinds there is no split: the chart is the total's line alone.
 
+**Live prices.** Every figure on the page ticks: the total, each holding's worth and profit,
+the breakdown, the newest point of each line, the list rows, the cards and the drawer. One
+stream per page (`POST /api/prices/live`, server-sent events read with fetch, POST so the
+held mints stay out of the request log) carries up to 60 mints on show, holdings first, and
+is reopened when that set changes, shut while the tab is hidden. The server
+(`src/lib/tokens/live.ts`) asks Jupiter Price v3 for the mints any page is watching, one
+call of up to 50 every 5 s round-robin, so the cost is 12 calls a minute however many
+watch, and none when nobody does; it asks at `detail` priority, so it gives way before
+trades. Each answer goes into the index as well, so the next holdings read agrees. A moved
+figure flashes green or red. Nothing redraws mid-scrub. The client half rides `rows.js`
+(`client/rows/live.js`), since `wallet.js` had no first-flight room for it.
+
 **History**, under the portfolio's total, takes the centre column's place with Back at the
 top left (the phone's own back gesture works too) and lists what the wallet has done, newest
 first under day headings: Sent, Received, Swapped, Failed, each opening on Solscan

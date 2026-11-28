@@ -15,6 +15,7 @@ import {
 import { bigIconFile, iconFile } from "./lib/tokens/icons";
 import { CARD_TTL_MS, listCard, tokenCard } from "./lib/og/cards";
 import { isTokenList, startTokenIndex, tokenByMint } from "./lib/tokens/store";
+import { endLiveStreams } from "./lib/tokens/live";
 import { NEWS_COOKIE, newsLink, newsPhoto, newsPicks, newsReady, renderHomeNews, startNews } from "./lib/news";
 import { WATCH_COOKIE, renderFundPrices, renderHomeTickerReady, warmHomeTiles, watchKeys } from "./lib/tokens/ticker";
 import { ACCOUNT_NAV, HOME_NAV, accountNav, authPath, homeNav, nextPath, frameSocial, profileCard, renderAuth, renderPage, socialFrame } from "./pages";
@@ -1211,6 +1212,7 @@ function shutdown(signal: string) {
   // Idle keep-alive sockets are not "in flight" and would otherwise hold the
   // close open for the full grace period on every deploy.
   server.closeIdleConnections?.();
+  endLiveStreams();
 }
 
 process.on("SIGTERM", () => shutdown("SIGTERM"));
