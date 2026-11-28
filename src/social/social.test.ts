@@ -1129,6 +1129,11 @@ test("accounts, posts, friends, phrase, and a passkey", async () => {
     const avatar = await fetch(`${base}/social/a/ada?v=${photo.json?.avatarRev}`);
     assert.equal(avatar.status, 200);
     assert.equal(avatar.headers.get("content-type"), "image/jpeg");
+    assert.equal((await call("GET", "/api/social/avatar")).json?.own, true);
+    const reset = await call("DELETE", "/api/social/avatar");
+    assert.equal(reset.status, 200, reset.text);
+    assert.ok(Number(reset.json?.avatarRev) > Number(photo.json?.avatarRev));
+    assert.equal((await call("GET", "/api/social/avatar")).json?.own, false);
 
     // An account from before passkeys were required: its password login
     // signs it in, held to adding one, and hands it the challenge for it; a

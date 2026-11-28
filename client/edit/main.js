@@ -24,6 +24,7 @@ import { open as openSheet } from "../prefs/sheet.js";
 const CSS =
   ".ed-err{margin:8px 0 0}" +
   ".ed-err:empty{display:none}" +
+  ".ed-def{display:block}.ed-def[hidden]{display:none}" +
   "@media (max-width:900px){body.soc #m>.detail-bar:has(>.ed-h){margin-top:12px}}";
 
 /** 4…4, as an address or a credential id is shown in a row. */
@@ -144,6 +145,26 @@ async function mount({ main, me: who, pull, send, show, photo, load, useSide, re
     file.value = "";
   });
 
+  /*
+   * Back to the picture drawn at sign-up. Offered only over a photo of one's
+   * own: the server says which it has, as the default is not a file the page
+   * can tell apart by its revision.
+   */
+  const reset = el("button", { type: "button", class: "ghost ed-def", text: "Use default photo", hidden: true });
+  reset.addEventListener("click", () => {
+    photoErr.textContent = "";
+    busy(reset, () => pull("/api/social/avatar", { method: "DELETE" })).then(
+      (done) => done && show(),
+      (cause) => (photoErr.textContent = cause.message),
+    );
+  });
+  if (me.avatarRev) {
+    pull("/api/social/avatar").then(
+      (got) => (reset.hidden = !got.own),
+      () => {},
+    );
+  }
+
   main.replaceChildren(
     el(
       "div",
@@ -162,6 +183,7 @@ async function mount({ main, me: who, pull, send, show, photo, load, useSide, re
         says,
         file,
       ),
+      reset,
       photoErr,
       save,
     ),

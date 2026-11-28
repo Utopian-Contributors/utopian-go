@@ -1,4 +1,5 @@
 import { createPublicKey, randomBytes, randomInt } from "crypto";
+import { readFileSync } from "fs";
 import express, { NextFunction, Request, Response, Router } from "express";
 import { ADS_PAY_TO, SITE_URL, TERMS_VERSION, UTCC_MINT, shopAdmins } from "../config";
 import { rateLimit } from "../lib/rateLimit";
@@ -2256,6 +2257,44 @@ socialRouter.post(
 );
 
 export function sendPostPhoto(req: Request, res: Response): void {
+/** Whether the photo on file is someone's own, not the one drawn at sign-up. */
+async function ownPhoto(name: string): Promise<boolean> {
+  const file = avatarFile(name);
+  if (!file) return false;
+  return !readFileSync(file).equals((await drawAvatar(name)).full);
+}
+
+/** For Edit profile, which offers the drawn picture back only over a photo of one's own. */
+socialRouter.get(
+  "/avatar",
+  requireAuth,
+  readLimit,
+  wrap(async (_req, res) => {
+    const me = requireUser(res);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ own: await ownPhoto(me.name) });
+  }),
+);
+
+/** The picture the account started with, drawn again from its name, in place of an upload. */
+socialRouter.delete(
+  "/avatar",
+  requireAuth,
+  writeLimit,
+  wrap(async (req, res) => {
+    assertSameOrigin(req);
+    const me = requireUser(res);
+    if (await ownPhoto(me.name)) {
+      const pic = await drawAvatar(me.name);
+      const rev = await bumpAvatar(me.name);
+      writeAvatar(me.name, pic.full, pic.tiny);
+      res.json({ avatarRev: rev, me: await savedMe(me.name) });
+      return;
+    }
+    res.json({ avatarRev: me.avatarRev, me: await savedMe(me.name) });
+  }),
+);
+
   const n = typeof req.params.n === "string" && /^[0-3]$/.test(req.params.n) ? Number(req.params.n) : -1;
   const file = n >= 0 ? postPhotoFile(req.params.id, n, req.query.m === "1") : null;
   if (!file) {
