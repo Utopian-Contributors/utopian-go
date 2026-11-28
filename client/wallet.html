@@ -206,8 +206,10 @@
           </div>
           <div class="wl-rvw"><div class="wl-rvl" id="wl-rvl"></div></div>
         </section>
-        <!-- Two rows of cards from the index (/api/tokens/featured). -->
-        <section class="wl-ft" aria-label="Movers and new tokens">
+        <!-- Two rows of cards from the index (/api/tokens/featured), then
+             Strategies (client/apps/wallet.js, apps.js below): Cow Trader
+             and every package, shown once apps.js has filled it. -->
+        <section class="wl-ft" aria-label="Movers, new tokens and strategies">
           <div class="wl-fl">
             <div class="wl-sh"><h2>Movers</h2></div>
             <div class="wl-rvw"><div class="wl-rvl" id="wl-mv"></div></div>
@@ -215,6 +217,10 @@
           <div class="wl-fl">
             <div class="wl-sh"><h2>New</h2></div>
             <div class="wl-rvw"><div class="wl-rvl" id="wl-nw"></div></div>
+          </div>
+          <div class="wl-fl" hidden>
+            <div class="wl-sh"><h2>Strategies</h2></div>
+            <div class="wl-rvw"><div class="wl-rvl" id="wl-st"></div></div>
           </div>
         </section>
       </div>
@@ -231,6 +237,10 @@
     </footer>
 
     <script src="/wallet.js" defer></script>
+    <!-- Cow Trader and Packages' rows and drawer (client/apps/wallet.js): a
+         bundle of their own, after the page's, so wallet.js stays in its
+         first flight. -->
+    <script src="/apps.js" defer></script>
     <!-- The offline panel (client/offline): after the page, never ahead of it. -->
     <script src="/offline.js" defer></script>
   </body>

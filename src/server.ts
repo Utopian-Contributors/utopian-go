@@ -16,6 +16,7 @@ import { bigIconFile, iconFile } from "./lib/tokens/icons";
 import { CARD_TTL_MS, listCard, tokenCard } from "./lib/og/cards";
 import { isTokenList, startTokenIndex, tokenByMint } from "./lib/tokens/store";
 import { endLiveStreams } from "./lib/tokens/live";
+import { endMarkStreams } from "./apps/cow/marks";
 import { NEWS_COOKIE, newsLink, newsPhoto, newsPicks, newsReady, renderHomeNews, startNews } from "./lib/news";
 import { WATCH_COOKIE, renderFundPrices, renderHomeTickerReady, warmHomeTiles, watchKeys } from "./lib/tokens/ticker";
 import { ACCOUNT_NAV, HOME_NAV, accountNav, authPath, homeNav, nextPath, frameSocial, profileCard, renderAuth, renderPage, socialFrame } from "./pages";
@@ -27,6 +28,9 @@ import { readCookie, readSession } from "./social/auth";
 import { addedBy, ensureSchema, getUser } from "./social/db";
 import { sessionAccount } from "./social/guard";
 import { sendAvatar, sendBadge, sendBanner, sendPostAudio, sendPostPhoto, socialRouter } from "./social/routes";
+import { startCow } from "./apps/cow/engine";
+import { startBalancer } from "./apps/balancer";
+import { startTuning } from "./apps/tune";
 import { isCheck, sameState, stateTag, stateTags } from "./state";
 import "./threads";
 
@@ -664,6 +668,31 @@ app.get("/games", (req, _res, next) => {
 });
 
 /**
+ * Cow Trader and Packages: one static document each, for anyone. Mark's
+ * record and each basket's backtest are public; depositing, buying, and the
+ * person's own positions and baskets are their scripts', asked of
+ * /api/social/apps (src/apps/routes.ts). /packages/claim is the gift link's
+ * landing, the same page; the code rides in the fragment, never sent here.
+ */
+// Packages was Balancer: its old addresses, gift links included (the code
+// rides in the fragment, which a redirect keeps), go to the new ones.
+app.get(["/balancer", "/balancer.html", "/balancer/claim"], (req, res) => {
+  const qs = req.originalUrl.slice(req.path.length);
+  res.redirect(301, `${req.path === "/balancer/claim" ? "/packages/claim" : "/packages"}${qs}`);
+});
+
+for (const page of ["cow", "packages"]) {
+  app.get(`/${page}.html`, (req, res) => {
+    const qs = req.originalUrl.slice(req.path.length);
+    res.redirect(308, `/${page}${qs}`);
+  });
+  app.get([`/${page}`, ...(page === "packages" ? ["/packages/claim"] : [])], (req, _res, next) => {
+    req.url = `/${page}.html` + req.originalUrl.slice(req.path.length);
+    next();
+  });
+}
+
+/**
  * Pinball: one static document for anyone, signed in or not. The leaderboard
  * and the account it posts a score under are its script's, asked of the API.
  */
@@ -935,7 +964,7 @@ app.use(
       // `wallet.html`. Matching the bare name alone silently missed every
       // compressed response — which is every real one.
       const name = path.basename(filePath).replace(/\.(br|gz)$/, "");
-      if (name === "index.html" || name === "wallet.html" || name === "social.html" || name === "auth.html" || name === "games.html" || name === "pinball.html" || name === "snake.html" || name === "slots.html" || name === "shotgun.html" || name === "rally.html") {
+      if (name === "index.html" || name === "wallet.html" || name === "social.html" || name === "auth.html" || name === "games.html" || name === "pinball.html" || name === "snake.html" || name === "slots.html" || name === "shotgun.html" || name === "rally.html" || name === "cow.html" || name === "packages.html") {
         res.setHeader("Cache-Control", "no-cache");
       }
       // The service worker and the manifest keep one URL across deploys, so
@@ -1124,11 +1153,16 @@ const server = app.listen(PORT, () => {
       if (!process.env[key]) console.error(`[social] ${key} is not set: no account can sign up or log in by password until it is.`);
     }
   }
-  // Alerts (src/apps/push.ts): without the pair, no push goes out.
+  // Cow Trader and Packages (src/apps): their keys, and their background work.
   if (process.env.NODE_ENV === "production") {
-    for (const key of ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"]) {
-      if (!process.env[key]) console.error(`[apps] ${key} is not set: alerts refuse to send until it is.`);
+    for (const key of ["BASKET_KEY", "COW_BOT_KEY", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"]) {
+      if (!process.env[key]) console.error(`[apps] ${key} is not set: Cow Trader, Packages and alerts refuse to act until it is.`);
     }
+  }
+  if (process.env.APPS_WORKERS !== "0") {
+    startCow();
+    startBalancer();
+    startTuning();
   }
   const sides = [
     JUP_FEE_ACCOUNT_SOL && "SOL",
@@ -1213,6 +1247,7 @@ function shutdown(signal: string) {
   // close open for the full grace period on every deploy.
   server.closeIdleConnections?.();
   endLiveStreams();
+  endMarkStreams();
 }
 
 process.on("SIGTERM", () => shutdown("SIGTERM"));

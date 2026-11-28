@@ -16,11 +16,13 @@
     "build": "npm run build:client && npm run build:server",
     "start": "NODE_ENV=production node dist/server.js",
     "size": "node scripts/build-client.mjs",
-    "test": "npm run build:server && node --test dist/social/social.test.js",
+    "test": "npm run build:server && node --test dist/social/social.test.js dist/apps/apps.test.js",
     "seed": "npm run build:server && node --env-file=.env dist/social/seed.js",
     "repaint:avatars": "npm run build:server && node --env-file=.env dist/social/repaint.js"
   },
   "dependencies": {
+    "@ellipsis-labs/rise": "0.8.2",
+    "@mtcute/node": "0.32.8",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "compression": "^1.8.2",

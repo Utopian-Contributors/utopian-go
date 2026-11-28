@@ -345,10 +345,11 @@ export const TOKEN_OWN_ICONS = new Map([[UTCC_MINT, path.join(__dirname, "..", "
 export const TERMS_VERSION = "2026-09-27";
 
 /**
- * The wallet advertisers pay, in USDC, by Solana Pay. Unset, an ad can be
- * drafted and previewed but not checked out.
+ * UtopianGO's treasury: the wallet advertisers pay, in USDC, by Solana Pay,
+ * and where Cow Trader's unlock and Packages' fee go. Unset, an ad can be
+ * drafted and previewed but not checked out, and Cow Trader cannot be unlocked.
  */
-export const ADS_PAY_TO = process.env.ADS_PAY_TO || "";
+export const TREASURY_WALLET = process.env.TREASURY_WALLET || "";
 
 /**
  * Usernames, comma-separated, that may unlock Shop packs (src/social/shop.ts)

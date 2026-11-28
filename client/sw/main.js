@@ -494,8 +494,8 @@ self.addEventListener("message", (event) => {
 });
 
 /**
- * Alerts (src/apps/push.ts): a reply, a re-post, a message, a token
- * received. The server sends a title, a line and where it leads;
+ * Alerts from Cow Trader and Packages (src/apps/push.ts): a trade, a
+ * rebalance, a gift. The server sends a title, a line and where it leads;
  * a tap opens that page, or brings forward a window already on it.
  */
 self.addEventListener("push", (event) => {

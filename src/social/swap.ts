@@ -361,9 +361,11 @@ async function simulateSwap(
 export async function swapFor(
   owner: string,
   phrase: string,
-  p: { input: string; output: string; amount: string; slippageBps: number; quotedOut: bigint },
+  p: { input: string; output: string; amount: string; slippageBps: number; quotedOut: bigint; noFee?: boolean },
 ): Promise<{ signature: string; outAmount: string; confirmed: boolean }> {
-  const fee = feeAccount(p.input, p.output);
+  // Packages' own trades inside a basket (src/apps/packages.ts) carry no
+  // referral fee: a basket pays its fee once, on the way in.
+  const fee = p.noFee ? "" : feeAccount(p.input, p.output);
   const q = new URLSearchParams({
     inputMint: p.input,
     outputMint: p.output,

@@ -896,7 +896,7 @@ how it is doing: impressions on search and on social, spent, and left.
   it, in any order), the one with the highest bid and the budget left for an impression is
   shown; equal bids take turns. A 2¢ ad is shown before a 1¢ one until its budget is spent.
 - **Paying.** Checkout saves the ad as `pending` and returns an order: a Solana Pay transfer
-  request to `ADS_PAY_TO` for the total, in SOL or in USDC, with a random `reference` key
+  request to `TREASURY_WALLET` for the total, in SOL or in USDC, with a random `reference` key
   and the campaign's memo (`UG-` and eight characters, made with the ad and the same on
   every payment for it). The SOL amount is fixed at checkout from the token index's price;
   SOL is offered first, because a wallet asked for a token it does not hold refuses the
@@ -904,7 +904,7 @@ how it is doing: impressions on search and on social, spent, and left.
   sends a plain transfer of the amount), so each order's amount is its own too: up to
   9,999 base units on top of the price, under a cent, that no open order already asks for.
 - **Seeing a payment.** While an order is open (24 hours), a loop on the server reads every
-  transaction into `ADS_PAY_TO` and its USDC account, newest since the last read, every 5 s
+  transaction into `TREASURY_WALLET` and its USDC account, newest since the last read, every 5 s
   while an order is under 15 minutes old and every minute otherwise. Each SOL or USDC
   transfer in is matched to an open order: by the reference it carries, else by the memo
   (the order asking exactly that, or the oldest it covers), else by the exact amount of an
@@ -980,7 +980,7 @@ bundle (`shop.js`). The catalogue is `src/social/shop.ts`, bundled into the clie
   fixed ones (`st-<fruit>.svg`), such as Chilling Vanilla, Good Mango and Top Banana. Where
   skeu-icons has no such fruit, `scripts/skeu-icons.mjs` repaints one it has (mango and
   peach are its apple; lime is its citrus).
-- **Paying.** As for an ad: a Solana Pay order (`shop_orders`) to `ADS_PAY_TO`, with
+- **Paying.** As for an ad: a Solana Pay order (`shop_orders`) to `TREASURY_WALLET`, with
   its own reference, memo and amount, which the same payment loop matches and credits. A
   paid order is the pack owned for good. The checkout dialog is `client/js/solpay.js`,
   shared with Advertise.
@@ -1462,8 +1462,8 @@ ever executed or parsed as markup in the browser.
 
 - Group chats, voice, and video.
 - Notifications by email. Web Push alerts are in scope: each device turns them on app by app
-  (Social: replies, re-posts and messages; Wallet: a token sent from another account), and
-  the device shows one at once saying they are on.
+  (Social: replies, re-posts and messages; Wallet: a token sent from another account; Cow
+  Trader and Packages: what they did), and the device shows one at once saying they are on.
 - Moderation tooling beyond the rate limits and the per-account lock.
 - Custom themes, dark-mode toggles, and user-chosen accent colours. The system decides.
 - Native apps. The web app is the app, including inside wallet in-app browsers.

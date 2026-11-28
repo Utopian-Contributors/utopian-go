@@ -2,13 +2,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import path from "path";
 import webpush from "web-push";
 import { SITE_URL } from "../config";
-import { sql } from "../social/db";
+import { newId, sql } from "../social/db";
 import { socialDir } from "../social/store";
 import { appSchema } from "./schema";
 
 /**
- * Alerts: what happened to someone on Social and in their wallet, pushed to
- * every device they turned that app's alerts on for.
+ * Alerts: what Cow Trader and Packages have done for someone, kept as a list
+ * (app_events), and what happened to them on Social and in their wallet,
+ * pushed to every device they turned that app's alerts on for.
  *
  * Web Push, the standard one: the browser hands us an endpoint and two keys,
  * and we post an encrypted message there signed with our VAPID key. Chrome,
@@ -64,11 +65,12 @@ export function validSubscription(input: unknown): { endpoint: string; p256dh: s
 const MAX_DEVICES = 10;
 
 /**
- * What a device can say yes to, each on its own: Social's replies,
- * re-posts and messages, and the wallet's incoming sends. One browser subscription carries them all;
+ * What a device can say yes to, each on its own: Cow Trader's trades,
+ * Packages' rebalances and gifts, Social's replies, re-posts and messages,
+ * and the wallet's incoming sends. One browser subscription carries them all;
  * the row's `apps` says which are on.
  */
-export const ALERT_APPS = ["social", "wallet"] as const;
+export const ALERT_APPS = ["cow", "packages", "social", "wallet"] as const;
 export type AlertApp = (typeof ALERT_APPS)[number];
 
 export const alertApp = (v: unknown): AlertApp | null =>
@@ -133,6 +135,42 @@ export async function deviceCount(name: string): Promise<number> {
   return row?.n ?? 0;
 }
 
+export interface AppEvent {
+  id: string;
+  app: "cow" | "packages";
+  title: string;
+  body: string;
+  url: string;
+  at: number;
+}
+
+/** Events kept per person; older ones go as new ones come. */
+const KEEP_EVENTS = 200;
+
+/**
+ * Tell someone what Cow Trader or Packages did: a row in their list, and a
+ * push to each device that has that app on.
+ */
+export async function notify(name: string, e: Omit<AppEvent, "id" | "at">): Promise<void> {
+  await appSchema();
+  const event: AppEvent = { id: newId(), at: Date.now(), ...e };
+  await sql("INSERT INTO app_events (id, name, app, title, body, url, at) VALUES ($1,$2,$3,$4,$5,$6,$7)", [
+    event.id,
+    name,
+    event.app,
+    event.title,
+    event.body,
+    event.url,
+    event.at,
+  ]);
+  await sql(
+    `DELETE FROM app_events WHERE name = $1 AND id NOT IN
+       (SELECT id FROM app_events WHERE name = $1 ORDER BY at DESC LIMIT $2)`,
+    [name, KEEP_EVENTS],
+  );
+  await pushTo(name, event.app, { title: event.title, body: event.body, url: event.url, tag: `${event.app}-${event.id}` });
+}
+
 /**
  * A push, and nothing kept: to each of someone's devices that has `app` on.
  * Social keeps its own list (notes, chats); this only rings the phone. A
@@ -171,4 +209,13 @@ export async function pushTo(
   } catch (err) {
     console.warn("[push]", err);
   }
+}
+
+export async function eventsFor(name: string, app: AppEvent["app"] | null, limit = 30): Promise<AppEvent[]> {
+  await appSchema();
+  return sql<AppEvent>(
+    `SELECT id, app, title, body, url, at FROM app_events WHERE name = $1 AND ($2::text IS NULL OR app = $2)
+     ORDER BY at DESC LIMIT $3`,
+    [name, app, limit],
+  );
 }

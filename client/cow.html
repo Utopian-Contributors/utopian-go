@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-sec="cow">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>Cow Trader | UtopianGO</title>
+    <meta name="description" content="Put in some dollars and Cow Trader copies an expert trader for you. You can watch your money go up or down in your wallet and take it out any time." />
+    <link rel="canonical" href="%SITE%/cow" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="UtopianGO" />
+    <meta property="og:title" content="Cow Trader" />
+    <meta property="og:description" content="Put in some dollars and Cow Trader copies an expert trader for you. You can watch your money go up or down in your wallet and take it out any time." />
+    <meta property="og:url" content="%SITE%/cow" />
+    <link rel="icon" href="/ic-cow.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="UtopianGO" />
+    <meta name="application-name" content="UtopianGO" />
+    <meta name="theme-color" content="#2f9a61" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#14482d" media="(prefers-color-scheme: dark)" />
+    <link rel="stylesheet" href="/apps-page.css" />
+  </head>
+  <body class="ap-cow-pg" data-lg="/login.js">
+    <!-- The wordmark home, and the account control, as the Games page has
+         them: hidden until cow.js knows who is signed in (client/apps/page.js). -->
+    <header class="ap-hd">
+      <a class="lg" href="/" aria-label="UtopianGO home">
+        <img class="lg-mark" src="/go-wordmark.svg" alt="" width="188" height="64" decoding="async" />
+      </a>
+      <nav id="ac" aria-label="Account">
+        <a class="ac-w" href="/wallet" id="aw" hidden>Wallet</a>
+        <a class="ac-w ac-in" href="/login" id="in" hidden>Log in</a>
+        <button type="button" class="ac-sw" id="out" hidden>Accounts</button>
+      </nav>
+    </header>
+
+    <section class="ap-hero">
+      <img class="ap-hero-mark" src="/ic-cow.svg" alt="" width="32" height="32" />
+      <h1>Cow Trader</h1>
+      <p>Put in dollars and Cow Trader copies an expert trader's trades for you. Watch your money grow or shrink, and take it out any time.</p>
+    </section>
+
+    <main>
+      <!-- Drawn by cow.js from /api/social/apps (src/apps/routes.ts). -->
+      <div class="ap-col" id="ap-main" aria-busy="true"></div>
+      <div class="ap-col" id="ap-faq">
+        <section class="ap-card ap-faq" aria-label="Questions and answers">
+          <details>
+            <summary>Where does my money go?</summary>
+            <p>Into a trading account on Phoenix that belongs to your own wallet. Nobody else's money is mixed in with yours.</p>
+          </details>
+          <details>
+            <summary>Can the bot take my money?</summary>
+            <p>No. The bot is only allowed to make trades in your account. Taking money out is something only you can do, with your passkey.</p>
+          </details>
+          <details>
+            <summary>How big is each trade?</summary>
+            <p>Each trade uses a fifth of your money, at 5x leverage (so price moves count five times over). At most five trades are open at once.</p>
+          </details>
+          <details>
+            <summary>How does a trade end?</summary>
+            <p>At its goal price, at its safety stop, or when the call says to close early. The goal and the stop are set up when the trade opens, so they still work even if our server is down.</p>
+          </details>
+          <details>
+            <summary>What does it cost?</summary>
+            <p>Phoenix takes 0.035% of each trade when it opens and again when it closes, plus a tiny Solana network fee. Cow Trader adds nothing.</p>
+          </details>
+          <details>
+            <summary>How do I get my money out?</summary>
+            <p>Tap Withdraw for the money not in open trades, or Withdraw all to close every trade first. Both ask for your passkey and send the money to your wallet.</p>
+          </details>
+          <details>
+            <summary>What if it goes badly?</summary>
+            <p>If your money drops by a quarter in one day, Cow Trader stops making new trades until you turn it back on. Trading with leverage can lose money fast. Not available in the US.</p>
+          </details>
+        </section>
+      </div>
+    </main>
+    <script src="/cow.js" defer></script>
+  </body>
+</html>

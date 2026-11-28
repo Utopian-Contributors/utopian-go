@@ -2201,9 +2201,14 @@ test("alerts are on app by app for each device, and the last one off forgets it"
     assert.equal(left.rows[0].n, 0, "nothing on, nothing kept");
 
     // The browser switched to another account: it starts again with only what that one turned on.
-    await subscribe("ann", sub, ["wallet"]);
+    await subscribe("ann", sub, ["cow", "packages"]);
     assert.deepEqual(await subscribe("bob", sub, ["social"]), ["social"]);
     assert.deepEqual(await appsOn("ann", sub.endpoint), []);
+
+    // A device from before there was a choice took the two there were.
+    await rows.query("DELETE FROM push_subs");
+    await rows.query("INSERT INTO push_subs (endpoint, name, p256dh, auth, at) VALUES ($1, 'ann', $2, $3, 0)", [sub.endpoint, sub.p256dh, sub.auth]);
+    assert.deepEqual(await appsOn("ann", sub.endpoint), ["cow", "packages"]);
   } finally {
     await rows.end();
   }

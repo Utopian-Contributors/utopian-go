@@ -30,6 +30,8 @@ const TITLES = { settings: "Settings", notifications: "Notifications", passkey: 
 
 /** The tiles' colours: each app's own, as on the home page; iOS's for the rest. */
 const TILE = {
+  cow: ["#5cc98a", "#1c7346"],
+  packages: ["#8f7cf6", "#3b2a9c"],
   social: ["#5fb0ff", "#1c58b8"],
   wallet: ["#b9824e", "#5c3418"],
   bell: ["#ff6961", "#e0242c"],
@@ -264,7 +266,7 @@ export function open(first, { me: given, onChange } = {}) {
     let say = () => {};
     /** @type {HTMLInputElement[]} */
     const switches = [];
-    const rows = /** @type {(keyof typeof ALERT_APPS)[]} */ (["social", "wallet"]).map((app) => {
+    const rows = /** @type {(keyof typeof ALERT_APPS)[]} */ (["social", "wallet", "cow", "packages"]).map((app) => {
       const a = ALERT_APPS[app];
       const sw = alertSwitch(app, false, { say: (t, bad) => say(t, bad) });
       sw.dataset.app = app;

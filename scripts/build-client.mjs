@@ -185,6 +185,18 @@ const PAGES = [
     parallel: [],
   },
   {
+    name: "Cow Trader",
+    // A document like the Games list's, and its bundle: the vault, the
+    // deposit form and Mark's calls, drawn from the API (client/apps).
+    doc: { file: "cow.html", gzip: FLIGHT },
+    parallel: [{ file: "cow.js", gzip: FLIGHT }],
+  },
+  {
+    name: "Packages",
+    doc: { file: "packages.html", gzip: FLIGHT },
+    parallel: [{ file: "packages.js", gzip: FLIGHT }],
+  },
+  {
     name: "Not found",
     // The page an address nothing lives at gets (src/server.ts), with a 404.
     doc: { file: "404.html", gzip: FLIGHT },
@@ -238,7 +250,7 @@ const PRECOMPRESS_EXT = new Set([".js", ".css", ".svg"]);
  * public/ waiting for something to serve it by mistake. The wallet page has no
  * per-request content at all, so for it the file *is* the response.
  */
-const PRECOMPRESS_HTML = ["wallet.html", "social.html", "auth.html", "games.html", "pinball.html", "snake.html", "slots.html", "shotgun.html", "rally.html"];
+const PRECOMPRESS_HTML = ["wallet.html", "social.html", "auth.html", "games.html", "pinball.html", "snake.html", "slots.html", "shotgun.html", "rally.html", "cow.html", "packages.html"];
 
 const watch = process.argv.includes("--watch");
 
@@ -563,11 +575,31 @@ const rallyOpts = {
   outfile: path.join(outDir, "rally.js"),
 };
 
+/**
+ * Cow Trader and Packages (client/apps): each page's bundle, and the one the
+ * wallet page fetches below the fold for their rows and its drawer
+ * (apps.js, published as window.__apps, as rows.js is).
+ */
+const cowOpts = {
+  ...jsOpts,
+  entryPoints: [path.join(clientDir, "cow", "main.js")],
+  outfile: path.join(outDir, "cow.js"),
+};
+const packagesOpts = {
+  ...jsOpts,
+  entryPoints: [path.join(clientDir, "packages", "main.js")],
+  outfile: path.join(outDir, "packages.js"),
+};
 /** Settings and Notifications (client/prefs): the sheets the home page's two buttons open, fetched on the first tap. */
 const prefsOpts = {
   ...jsOpts,
   entryPoints: [path.join(clientDir, "prefs", "main.js")],
   outfile: path.join(outDir, "prefs.js"),
+};
+const appsOpts = {
+  ...jsOpts,
+  entryPoints: [path.join(clientDir, "apps", "wallet.js")],
+  outfile: path.join(outDir, "apps.js"),
 };
 
 /** Social's own bundle. It shares nothing with search or the wallet page. */
@@ -1028,7 +1060,7 @@ function minifyDoc(raw) {
  * server-side state, because the server does not know whose wallet it is. That
  * is what lets it be a plain precompressed file rather than a template.
  */
-async function buildWalletHtml(css, walletHash, connectHash, swapHash, qrHash, keysHash, loginHash, installHash, rowsHash) {
+async function buildWalletHtml(css, walletHash, connectHash, swapHash, qrHash, keysHash, loginHash, installHash, rowsHash, appsHash) {
   let raw = readFileSync(path.join(clientDir, "wallet.html"), "utf8");
 
   raw = replaceOnce(
@@ -1082,6 +1114,7 @@ async function buildWalletHtml(css, walletHash, connectHash, swapHash, qrHash, k
     `data-rw="/rows.js?v=${rowsHash}"`,
     "wallet rows.js attribute",
   );
+  raw = replaceOnce(raw, /src="\/apps\.js"/, `src="/apps.js?v=${appsHash}"`, "wallet apps.js src");
   raw = replaceOnce(
     raw,
     /data-lg="\/login\.js"/,
@@ -1203,6 +1236,25 @@ async function buildSlotsHtml(hash) {
   raw = replaceOnce(raw, /<link rel="stylesheet" href="\/slots\.css"\s*\/?>/, `<style>${css}</style>`, "slots stylesheet link");
   raw = replaceOnce(raw, /src="\/slots\.js"/, `src="/slots.js?v=${hash("slots.js")}"`, "slots.js src");
   writeFileSync(path.join(outDir, "slots.html"), await minifyDoc(raw));
+}
+
+/**
+ * Cow Trader's and Packages' documents: the page sheet, the apps' shared
+ * sheet, the chart's and the account pills', all inlined; the wordmark
+ * inlined; the script, login.js and the marks fingerprinted.
+ */
+async function buildAppHtml(key, hash) {
+  let raw = readFileSync(path.join(clientDir, `${key}.html`), "utf8");
+  const sheet = [path.join("apps", "apps-page.css"), path.join("apps", "apps.css"), "chart.css", "acct.css"]
+    .map((name) => readFileSync(path.join(clientDir, name), "utf8"))
+    .join("");
+  const css = await minifyCss(fingerprintUrls(sheet));
+  raw = replaceOnce(raw, /<link rel="stylesheet" href="\/apps-page\.css"\s*\/?>/, `<style>${css}</style>`, `${key} stylesheet link`);
+  raw = replaceOnce(raw, /<img\b[^>]*class="lg-mark"[^>]*\/>/, inlineWordmark(), `${key} wordmark img`);
+  raw = replaceOnce(raw, /data-lg="\/login\.js"/, `data-lg="/login.js?v=${hash("login.js")}"`, `${key} login.js attribute`);
+  raw = replaceOnce(raw, new RegExp(`src="/${key}\\.js"`), `src="/${key}.js?v=${hash(`${key}.js`)}"`, `${key}.js src`);
+  raw = raw.replace(/(href|src)="\/(ic-[\w-]+\.svg)"/g, (_m, attr, name) => `${attr}="/${name}?v=${contentHash(readFileSync(path.join(clientDir, name)))}"`);
+  writeFileSync(path.join(outDir, `${key}.html`), await minifyDoc(raw));
 }
 
 /** Rally's document: like Shotgun's, its own sheet inlined and nothing else. */
@@ -1379,6 +1431,9 @@ async function buildAssets() {
     esbuild.build(slotsOpts),
     esbuild.build(shotgunOpts),
     esbuild.build(rallyOpts),
+    esbuild.build(cowOpts),
+    esbuild.build(packagesOpts),
+    esbuild.build(appsOpts),
     esbuild.build(prefsOpts),
     buildCss("app.css", "ad.css", "chart.css"),
     buildCss("wallet.css", "chart.css"),
@@ -1396,7 +1451,7 @@ async function buildAssets() {
 
   await Promise.all([
     buildHtml(css, hash("app.js"), swapHash, connectHash, qrHash, loginHash, installHash, hash("watch.js"), hash("prefs.js")),
-    buildWalletHtml(walletCss, hash("wallet.js"), connectHash, swapHash, qrHash, hash("keys.js"), loginHash, installHash, hash("rows.js")),
+    buildWalletHtml(walletCss, hash("wallet.js"), connectHash, swapHash, qrHash, hash("keys.js"), loginHash, installHash, hash("rows.js"), hash("apps.js")),
     buildSocialHtml(socialCss, hash),
     buildAuthHtml(authCss, hash),
     buildGamesHtml(hash),
@@ -1405,6 +1460,8 @@ async function buildAssets() {
     buildSlotsHtml(hash),
     buildShotgunHtml(hash),
     buildRallyHtml(hash),
+    buildAppHtml("cow", hash),
+    buildAppHtml("packages", hash),
     buildInfoHtml(),
   ]);
   buildLegal();

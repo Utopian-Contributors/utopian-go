@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-sec="packages">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>Packages | UtopianGO</title>
+    <meta name="description" content="A package is a little bundle of stocks or coins in fair shares that keeps itself balanced. Buy one for yourself, or send one as a gift with a link." />
+    <link rel="canonical" href="%SITE%/packages" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="UtopianGO" />
+    <meta property="og:title" content="Packages" />
+    <meta property="og:description" content="A package is a little bundle of stocks or coins in fair shares that keeps itself balanced. Buy one for yourself, or send one as a gift with a link." />
+    <meta property="og:url" content="%SITE%/packages" />
+    <link rel="icon" href="/ic-packages.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="UtopianGO" />
+    <meta name="application-name" content="UtopianGO" />
+    <meta name="theme-color" content="#5a47c8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#2a1f6e" media="(prefers-color-scheme: dark)" />
+    <link rel="stylesheet" href="/apps-page.css" />
+  </head>
+  <body class="ap-bal-pg" data-lg="/login.js">
+    <!-- The wordmark home, and the account control, as the Games page has
+         them: hidden until packages.js knows who is signed in (client/apps/page.js). -->
+    <header class="ap-hd">
+      <a class="lg" href="/" aria-label="UtopianGO home">
+        <img class="lg-mark" src="/go-wordmark.svg" alt="" width="188" height="64" decoding="async" />
+      </a>
+      <nav id="ac" aria-label="Account">
+        <a class="ac-w" href="/wallet" id="aw" hidden>Wallet</a>
+        <a class="ac-w ac-in" href="/login" id="in" hidden>Log in</a>
+        <button type="button" class="ac-sw" id="out" hidden>Accounts</button>
+      </nav>
+    </header>
+
+    <section class="ap-hero">
+      <img class="ap-hero-mark" src="/ic-packages.svg" alt="" width="32" height="32" />
+      <h1>Packages</h1>
+      <p>A package holds a few stocks or coins in fair shares and keeps them balanced for you. Buy one, or send one as a gift.</p>
+    </section>
+
+    <main>
+      <!-- Drawn by packages.js from /api/social/apps (src/apps/routes.ts). -->
+      <div class="ap-col" id="ap-main" aria-busy="true"></div>
+      <div class="ap-col" id="ap-faq">
+        <section class="ap-card ap-faq" aria-label="Questions and answers">
+          <details>
+            <summary>What is a package?</summary>
+            <p>A few stocks or coins in shares you can pick (equal unless you change them). Every hour it checks: if one has grown more than 5% past its share, it sells a little of it and buys the ones that shrank.</p>
+          </details>
+          <details>
+            <summary>Where is it kept?</summary>
+            <p>In a wallet made just for that package. It only ever trades between its own stocks or coins and dollars (USDC).</p>
+          </details>
+          <details>
+            <summary>What does it cost?</summary>
+            <p>0.20% when you buy, plus 0.02 SOL that stays in the package to pay for its trades. Rebalancing adds no fee of ours.</p>
+          </details>
+          <details>
+            <summary>How do I sell?</summary>
+            <p>Tap Sell to USDC on your package. Everything is turned back into dollars and sent to your wallet, along with the SOL that is left.</p>
+          </details>
+          <details>
+            <summary>How does gifting work?</summary>
+            <p>Gift a package and you get a link to send. The first person to open it while logged in gets the package. If nobody claims it in 30 days, it comes back to you.</p>
+          </details>
+          <details>
+            <summary>What are the stocks?</summary>
+            <p>Backpack Securities tokens: each one is backed by a real share. Not available in the US.</p>
+          </details>
+          <details>
+            <summary>What is the backtest?</summary>
+            <p>What $1,000 would have done over the past month with these shares, checked every hour like the real thing, at 0.2% a trade. The past does not promise the future.</p>
+          </details>
+        </section>
+      </div>
+    </main>
+    <script src="/packages.js" defer></script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 import { createPublicKey, randomBytes, randomInt } from "crypto";
 import { readFileSync } from "fs";
 import express, { NextFunction, Request, Response, Router } from "express";
-import { ADS_PAY_TO, SITE_URL, TERMS_VERSION, UTCC_MINT, shopAdmins } from "../config";
+import { TREASURY_WALLET, SITE_URL, TERMS_VERSION, UTCC_MINT, shopAdmins } from "../config";
 import { rateLimit } from "../lib/rateLimit";
 import { railAssets, tokenByMint } from "../lib/tokens/store";
 import { isCheck, unchanged } from "../state";
@@ -173,6 +173,7 @@ import { verifyAssertion, verifyRegistration } from "./webauthn";
 import { mountApps } from "../apps/routes";
 import { pushTo } from "../apps/push";
 
+
 /**
  * Username and password, or a passkey on its own, or the recovery phrase.
  *
@@ -192,7 +193,7 @@ import { pushTo } from "../apps/push";
  */
 
 interface Challenge {
-  kind: "login" | "add" | "renew" | "phrase" | "chat" | "send" | "swap" | "replace";
+  kind: "login" | "add" | "renew" | "phrase" | "chat" | "send" | "swap" | "replace" | "cow" | "basket";
   name: string;
   exp: number;
 }
@@ -2256,7 +2257,6 @@ socialRouter.post(
   }),
 );
 
-export function sendPostPhoto(req: Request, res: Response): void {
 /** Whether the photo on file is someone's own, not the one drawn at sign-up. */
 async function ownPhoto(name: string): Promise<boolean> {
   const file = avatarFile(name);
@@ -2295,6 +2295,7 @@ socialRouter.delete(
   }),
 );
 
+export function sendPostPhoto(req: Request, res: Response): void {
   const n = typeof req.params.n === "string" && /^[0-3]$/.test(req.params.n) ? Number(req.params.n) : -1;
   const file = n >= 0 ? postPhotoFile(req.params.id, n, req.query.m === "1") : null;
   if (!file) {
@@ -2514,7 +2515,7 @@ async function saveFrom(req: Request, res: Response, id: string | null): Promise
   }
   if (input.plan.length && !adsPayable()) throw new SocialError(503, "Ads can’t be paid for right now.");
   const cents = input.plan.reduce((sum, item) => sum + item.cents, 0);
-  const pay = cents ? { to: ADS_PAY_TO, ...orderAmounts(cents, await openSince(Date.now() - ORDER_OPEN_MS)) } : null;
+  const pay = cents ? { to: TREASURY_WALLET, ...orderAmounts(cents, await openSince(Date.now() - ORDER_OPEN_MS)) } : null;
   const { ad, order } = await saveAd({
     id,
     owner: me.name,
@@ -2650,7 +2651,7 @@ socialRouter.post(
       pack,
       cents,
       codes: orderCodes(),
-      pay: { to: ADS_PAY_TO, ...orderAmounts(cents, await openSince(Date.now() - ORDER_OPEN_MS)) },
+      pay: { to: TREASURY_WALLET, ...orderAmounts(cents, await openSince(Date.now() - ORDER_OPEN_MS)) },
       reuse: Date.now() - FRESH_MS,
       at: Date.now(),
     });
@@ -2778,14 +2779,17 @@ export function sendBanner(req: Request, res: Response): void {
 }
 
 /**
- * Alerts (src/apps): under /api/social/apps, behind the same session and
- * origin check as the routes above. Mounted last and handed the helpers, so
- * src/apps never imports this file back.
+ * Cow Trader and Packages (src/apps): under /api/social/apps, behind the same
+ * session, origin check and passkey ceremony as every trade above. Mounted
+ * last and handed the helpers, so src/apps never imports this file back.
  */
 mountApps(socialRouter, {
   wrap,
   readJson,
   assertSameOrigin,
+  issue: (kind: "cow" | "basket", name: string) => issue(kind, name),
+  assertPasskey: (req: Request, me: User, kind: "cow" | "basket") => assertPasskey(req, me, kind),
+  payLimit,
   readLimit,
   writeLimit,
 });

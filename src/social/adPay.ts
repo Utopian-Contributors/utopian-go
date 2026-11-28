@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from "crypto";
-import { ADS_PAY_TO, HELIUS_RPC_URL, TX_VERSION } from "../config";
+import { TREASURY_WALLET, HELIUS_RPC_URL, TX_VERSION } from "../config";
 import { lookupToken } from "../lib/tokens/store";
 import { reloadAds } from "./ads";
 import { type AdOrder, type ShopOrder, openOrders, openShopOrders, payOrder, payShopOrder, sweepAds } from "./db";
@@ -9,11 +9,11 @@ import { TOKEN, associatedTokenAccount } from "./send";
 
 /**
  * Advertising, and the Shop's packs (src/social/shop.ts), are paid by Solana
- * Pay, in SOL or USDC, to ADS_PAY_TO. The
+ * Pay, in SOL or USDC, to TREASURY_WALLET. The
  * request carries a reference and the campaign's memo, but a wallet may send
  * neither: Phantom's scanner sends a plain transfer of the amount. So each
  * order's amount is its own as well, a few base units under a cent that no
- * other open order asks for. A loop reads every transfer into ADS_PAY_TO and
+ * other open order asks for. A loop reads every transfer into TREASURY_WALLET and
  * its USDC account, and credits the order it names: by reference, by memo, or
  * by its exact amount.
  *
@@ -48,7 +48,7 @@ export async function openSince(since: number): Promise<Order[]> {
 
 /** Whether checkout can work at all: somewhere to pay, and a way to see it arrive. */
 export function adsPayable(): boolean {
-  return !!HELIUS_RPC_URL && !!solanaPubkey(ADS_PAY_TO);
+  return !!HELIUS_RPC_URL && !!solanaPubkey(TREASURY_WALLET);
 }
 
 export function orderCodes(): { reference: string; memo: string } {
@@ -105,7 +105,7 @@ export function payUrl(
     ["message", message],
     ["memo", order.memo],
   ];
-  return `solana:${order.payTo || ADS_PAY_TO}?${params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")}`;
+  return `solana:${order.payTo || TREASURY_WALLET}?${params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")}`;
 }
 
 type ParsedIx = { program?: string; parsed?: unknown };
@@ -199,7 +199,7 @@ async function scan(address: string, since: number, open: Order[]): Promise<bool
         entry.signature,
         { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: TX_VERSION },
       ])) as ParsedTx | null;
-      for (const t of transfersIn(entry.signature, at, tx, ADS_PAY_TO)) {
+      for (const t of transfersIn(entry.signature, at, tx, TREASURY_WALLET)) {
         const hit = matchTransfer(t, open);
         const proof = { signature: t.signature, fund: t.fund, received: t.received, payer: t.payer };
         const credit = hit && ("pack" in hit.order ? payShopOrder : payOrder);
@@ -230,7 +230,7 @@ async function tick(): Promise<void> {
     lastLook = now;
     const since = Math.min(...open.map((o) => o.at));
     let paid = false;
-    for (const address of [ADS_PAY_TO, usdcAccount]) {
+    for (const address of [TREASURY_WALLET, usdcAccount]) {
       if (await scan(address, since, open)) paid = true;
     }
     if (paid) await reloadAds();
@@ -243,10 +243,10 @@ async function tick(): Promise<void> {
 
 export function startAdPayments(): void {
   if (!adsPayable()) {
-    console.log("Set ADS_PAY_TO (a Solana address) and HELIUS_RPC_URL to take payment for ads.");
+    console.log("Set TREASURY_WALLET (a Solana address) and HELIUS_RPC_URL to take payment for ads.");
     return;
   }
   // A USDC transfer moves into the payee's token account, and need not name the payee itself.
-  usdcAccount = base58(associatedTokenAccount(base58Decode(ADS_PAY_TO)!, base58Decode(USDC_MINT)!, TOKEN));
+  usdcAccount = base58(associatedTokenAccount(base58Decode(TREASURY_WALLET)!, base58Decode(USDC_MINT)!, TOKEN));
   setInterval(tick, TICK_MS).unref();
 }

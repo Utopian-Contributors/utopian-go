@@ -1,0 +1,932 @@
+/*
+ * Cow Trader's and Packages' screens: cards, figures, forms, lists. Drawn on
+ * their own pages (apps-page.css around them) and in the wallet page's drawer,
+ * so nothing here names a page's colours: words take the colour they sit in,
+ * and surfaces are washes of it. Injected by the bundle on the wallet page,
+ * inlined into the document on the apps' own pages (build-client.mjs).
+ */
+.ap-bk,
+.ap-cow {
+  display: grid;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* In the wallet's drawer: the app's screen, then Alerts and what it did, the
+   same gap between every card, and room under the drawer's header. */
+.ap-dr {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.ap-lede {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.ap-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border-radius: 16px;
+  background: rgb(127 127 127 / 0.1);
+}
+
+.ap-card h3 {
+  margin: 0;
+  font: 700 17px/1.25 var(--ff, system-ui);
+  letter-spacing: -0.01em;
+}
+
+.ap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ap-figs {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.ap-fig {
+  font: 750 30px/1.1 var(--ff, system-ui);
+  letter-spacing: -0.02em;
+}
+
+.ap-dim,
+.ap-fine {
+  margin: 0;
+  opacity: 0.72;
+  line-height: 1.4;
+}
+
+.ap-fine {
+  font-size: 12.5px;
+}
+
+.ap-note {
+  margin: 0;
+  min-height: 1.3em;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.ap-note:empty {
+  display: none;
+}
+
+.ap-note.bad {
+  color: #e5484d;
+}
+
+.ap-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font: 650 12px/1.4 var(--ff, system-ui);
+  background: rgb(127 127 127 / 0.18);
+}
+
+.ap-pill.ap-on {
+  background: #1f9d55;
+  color: #fff;
+}
+
+.ap-pill.ap-paused {
+  background: #d9822b;
+  color: #fff;
+}
+
+/* What a package holds: a row per token — its logo, its symbol and name, its
+   share as a number to change. Two columns of rows where there is room. */
+.ap-assets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ap-assets li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+/* A token's logo as the wallet's lists draw it (wallet.css .wl-lg): square,
+   whole, in its own colours, easing a little into the row at its far side. */
+.ap-tk {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  -webkit-mask-image: linear-gradient(to right, #000 70%, rgb(0 0 0 / 0.6));
+  mask-image: linear-gradient(to right, #000 70%, rgb(0 0 0 / 0.6));
+}
+
+.ap-tk-coin {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(127 127 127 / 0.25);
+  font: 700 13px var(--ff, system-ui);
+}
+
+.ap-tk-n {
+  display: grid;
+  min-width: 0;
+}
+
+.ap-tk-n span {
+  overflow: hidden;
+  font-size: 12px;
+  opacity: 0.7;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A share: − , the percent, + . The others give or take what it moves (basket.js setShare). */
+.ap-sh {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ap-sh-f {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 650;
+}
+
+.ap-sh-in {
+  box-sizing: border-box;
+  width: 50px;
+  height: 36px;
+  padding: 0 4px;
+  border: 1px solid rgb(127 127 127 / 0.35);
+  border-radius: 10px;
+  background: rgb(127 127 127 / 0.06);
+  color: inherit;
+  font: 700 16px var(--ff, system-ui);
+  text-align: center;
+  -moz-appearance: textfield;
+}
+
+/* The steppers are the buttons beside it; the browser's own arrows would crowd the figure. */
+.ap-sh-in::-webkit-inner-spin-button,
+.ap-sh-in::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.ap-sh-b {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(127 127 127 / 0.16);
+  color: inherit;
+  font: 600 19px/1 var(--ff, system-ui);
+  cursor: pointer;
+}
+
+.ap-sh-b:hover {
+  background: rgb(127 127 127 / 0.24);
+}
+
+.ap-sh-b:active {
+  scale: 0.92;
+}
+
+.ap-sh-b:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+.ap-sh-in:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
+
+.ap-sh-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.ap-sh-t {
+  font-weight: 650;
+  opacity: 0.75;
+}
+
+.ap-sh-t.bad {
+  color: #e5484d;
+  opacity: 1;
+}
+
+.ap-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #3b82f6;
+  font: 600 13px var(--ff, system-ui);
+  cursor: pointer;
+}
+
+.ap-link[hidden] {
+  display: none;
+}
+
+/* A "?" after a label; its text in a bubble on hover, focus or tap. */
+.ap-tip {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(127 127 127 / 0.22);
+  color: inherit;
+  font: 700 11px/1 var(--ff, system-ui);
+  vertical-align: 1px;
+  cursor: help;
+}
+
+/* Out of the layout until it opens, so a closed bubble never widens the page;
+   open, it moves left by --tip-x (kit.js tip()) to stay on the screen. */
+.ap-tip::after {
+  content: attr(data-tip);
+  display: none;
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: min(240px, 100vw - 54px);
+  translate: var(--tip-x, 0) 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #1f2937;
+  color: #fff;
+  font: 400 12.5px/1.4 var(--ff, system-ui);
+  text-align: left;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.ap-tip:hover::after,
+.ap-tip:focus-visible::after,
+.ap-tip:focus::after {
+  display: block;
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* The chart takes chart.css's .pc; only its height is ours. */
+.ap-chart {
+  height: 140px;
+}
+
+.ap-stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 0;
+}
+
+.ap-stats dt {
+  opacity: 0.72;
+}
+
+.ap-stats dd {
+  margin: 0;
+  justify-self: end;
+  font-weight: 650;
+}
+
+.ap-form {
+  display: grid;
+  gap: 10px;
+}
+
+.ap-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ap-cur {
+  font: 700 22px var(--ff, system-ui);
+  opacity: 0.6;
+}
+
+.ap-in {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid rgb(127 127 127 / 0.35);
+  border-radius: 12px;
+  background: rgb(127 127 127 / 0.06);
+  color: inherit;
+  font: 17px var(--ff, system-ui);
+}
+
+.ap-row .ap-in {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.ap-in:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
+
+.ap-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ap-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  background: #1f2937;
+  color: #fff;
+  font: 650 15px var(--ff, system-ui);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ap-btn.ap-quiet {
+  background: rgb(127 127 127 / 0.16);
+  color: inherit;
+}
+
+.ap-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ap-btn:active:not(:disabled) {
+  scale: 0.97;
+}
+
+.ap-btn:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ap-btn:not(.ap-quiet) {
+    background: #f3f4f6;
+    color: #111827;
+  }
+}
+
+.ap-share {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+}
+
+@media (max-width: 420px) {
+  .ap-share {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ap-share .ap-in {
+    grid-column: 1 / -1;
+  }
+}
+
+.ap-list,
+.ap-ev {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ap-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 9px 0;
+  border-top: 1px solid rgb(127 127 127 / 0.18);
+}
+
+.ap-list li:first-child {
+  border-top: 0;
+}
+
+.ap-list li > :nth-child(2) {
+  grid-row: 2;
+  opacity: 0.72;
+  font-size: 13.5px;
+}
+
+.ap-list li > :nth-child(3) {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font-weight: 650;
+}
+
+.ap-ev li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid rgb(127 127 127 / 0.18);
+}
+
+.ap-ev li:first-child {
+  border-top: 0;
+}
+
+.ap-ev span {
+  opacity: 0.8;
+  line-height: 1.35;
+}
+
+.ap-ev time {
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+.ap-al {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+.ap-al-s {
+  flex: 1 1 14em;
+}
+
+.ap-al-s {
+  font-size: 13.5px;
+  opacity: 0.75;
+  line-height: 1.35;
+}
+
+/*
+ * A strategy as a card — Cow Trader or a package — as the home page's tiles
+ * are drawn (app.css .hm-t): the card in its colour, its mark large off the
+ * bottom-right corner, behind the words and faded into the colour towards
+ * them. One fixed size in the wallet's Strategies row, so the row reads as a
+ * shelf; on Packages' page the grid sets the width.
+ */
+.ap-bc {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  display: grid;
+  /* Name, what it holds, then the figure at the card's foot. */
+  grid-template-rows: auto auto 1fr;
+  gap: 4px;
+  box-sizing: border-box;
+  flex: none;
+  width: 184px;
+  height: 124px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: linear-gradient(150deg, var(--hi, #8f7cf6), var(--lo, #3b2a9c));
+  color: #fff;
+  text-align: left;
+  font: 15px/1.25 var(--ff, system-ui);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    inset 0 -1px 0 rgb(0 0 0 / 0.18),
+    0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.ap-bc img {
+  position: absolute;
+  z-index: -1;
+  right: -18px;
+  bottom: -22px;
+  width: auto;
+  height: 104px;
+  aspect-ratio: 1;
+  rotate: -12deg;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.25));
+  /* Faded into the card towards the words, so it reads as the card's ground. */
+  -webkit-mask-image: linear-gradient(225deg, #000 45%, transparent 85%);
+  mask-image: linear-gradient(225deg, #000 45%, transparent 85%);
+}
+
+.ap-bc strong {
+  font-size: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ap-bc-a {
+  max-width: 78%;
+  font-size: 12px;
+  opacity: 0.9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ap-bc-r {
+  align-self: end;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* On the coloured card the change reads in white, its sign saying which way. */
+.ap-bc .wl-d {
+  color: #fff;
+}
+
+.ap-bc-ai { --hi: #5aa7ff; --lo: #1d4fb0; }
+.ap-bc-hardware { --hi: #8f7cf6; --lo: #3b2a9c; }
+.ap-bc-majors { --hi: #f5a524; --lo: #b45309; }
+.ap-bc-entertainment { --hi: #f2648f; --lo: #a3214c; }
+.ap-bc-cow { --hi: #5cc98a; --lo: #1c7346; }
+
+/* The cow stands upright, as on the home tile and the Cow Trader banner. */
+.ap-bc-cow img { rotate: none; }
+
+.ap-bc:active {
+  scale: 0.98;
+}
+
+.ap-bc:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+/* "What it did" before anything has happened: a mark, what will show, centred in the card. */
+.ap-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 18px 12px 10px;
+  text-align: center;
+}
+
+.ap-empty img {
+  margin-bottom: 4px;
+  opacity: 0.9;
+}
+
+.ap-empty span {
+  max-width: 26em;
+  font-size: 14px;
+  line-height: 1.4;
+  opacity: 0.72;
+}
+
+/* Buy and Gift side by side when the cards have the room (the package sheet),
+   one over the other when they do not (a phone, the wallet's drawer). Sized
+   by the space they sit in, not the window, since the drawer is narrow on a
+   wide screen. */
+.ap-duo-wrap {
+  container-type: inline-size;
+}
+
+.ap-duo {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+}
+
+@container (min-width: 520px) {
+  .ap-duo {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The checkout: what is paid, label and figure on a line each, the figure free to wrap. */
+.ap-co {
+  gap: 8px 12px;
+  font-size: 14px;
+}
+
+.ap-co dd {
+  text-align: right;
+}
+
+/* Confirm and Back on one line, Confirm taking the room. */
+.ap-co-acts {
+  flex-wrap: nowrap;
+}
+
+.ap-co-acts .ap-btn:first-child {
+  flex: 1;
+}
+
+/* Cow Trader's open positions and latest calls while locked (cow.js
+   lockedView): stand-in rows, blurred, the login or unlock over them. The
+   gaps are the column's or the drawer's, whichever holds it. */
+.ap-gate {
+  position: relative;
+  display: grid;
+  gap: inherit;
+}
+
+.ap-gate-in {
+  display: grid;
+  gap: inherit;
+  filter: blur(6px);
+  opacity: 0.75;
+  user-select: none;
+  pointer-events: none;
+}
+
+.ap-gate-cta {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: min(320px, calc(100% - 24px));
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  border: 1px solid rgb(127 127 127 / 0.2);
+  background: var(--panel, var(--pn, #fff));
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+  text-align: center;
+}
+
+.ap-gate-cta p {
+  margin: 0;
+}
+
+.ap-gate-cta .ap-btn {
+  justify-self: stretch;
+  margin-top: 4px;
+}
+
+/* Cow Trader's header stats under the figure: exposure, open positions, since when. */
+/* The value on the left; the stats on its right, dropping under it when the row is too narrow. */
+.ap-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.ap-kpis {
+  display: grid;
+  grid-auto-columns: minmax(0, auto);
+  grid-auto-flow: column;
+  gap: 8px;
+}
+
+.ap-kpis > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: rgb(127 127 127 / 0.1);
+}
+
+.ap-kpis span {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.ap-kpis strong {
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+/* On a phone the stats take the row under the value, a third each, and a figure may wrap. */
+@media (max-width: 560px) {
+  .ap-kpis {
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: row;
+  }
+
+  .ap-kpis strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Open positions: the market's logo, what it is and how far it got, where it stands. */
+.ap-pos {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ap-pos li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid rgb(127 127 127 / 0.18);
+}
+
+.ap-pos li:first-child {
+  border-top: 0;
+}
+
+/* On a dark disc, so a white logo (XRP's) shows on a light card as a dark one does. */
+.ap-pos-lg {
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 5px;
+  border-radius: 50%;
+  background: #1f2430;
+  object-fit: contain;
+}
+
+.ap-pos-n {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ap-pos-n span {
+  overflow: hidden;
+  font-size: 13px;
+  opacity: 0.72;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ap-pos-r {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.ap-pos-r span {
+  font-size: 12.5px;
+}
+
+/* The stats and, under them on the right, the chart's window (chart.css .pc-r's look). */
+.ap-side {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+}
+
+.ap-win {
+  margin-top: 0;
+  min-width: 220px;
+}
+
+@media (max-width: 560px) {
+  .ap-side {
+    width: 100%;
+    justify-items: stretch;
+  }
+}
+
+/* Cow Trader's figure: the profit or loss, big, at the top of its card, with
+   its change, its window and a "?" under it. */
+.ap-top:has(.ap-pnl) {
+  align-items: flex-start;
+}
+
+.ap-top .ap-figs:has(.ap-pnl) {
+  display: grid;
+  gap: 6px;
+}
+
+.ap-fig.ap-pnl {
+  font-size: clamp(40px, 7vw, 54px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.ap-pnl-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+/* In the wallet's drawer (.ap-dr), Cow Trader's card is laid out as on a phone
+   whatever the window's width: the drawer is a phone's width, and the
+   rules above go by the window's. The stats under the figure, a third each,
+   the window under them across, and the figure at its phone size. */
+.ap-dr .ap-kpis {
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: row;
+}
+
+.ap-dr .ap-kpis strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ap-dr .ap-side {
+  width: 100%;
+  justify-items: stretch;
+}
+
+.ap-dr .ap-win {
+  min-width: 0;
+}
+
+.ap-dr .ap-fig.ap-pnl {
+  font-size: 40px;
+}
+
+/* A "?" at the top of a card opens its bubble downward, into the card. */
+.ap-tip.ap-tip-down::after {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+/* The wallet's own Alerts card, under its Movers, New and Strategies rows;
+   gone with them while History is open. */
+#wl-al {
+  margin-top: 24px;
+}
+
+body.hist #wl-al {
+  display: none;
+}
+
+/* A mark that just moved (cow.js flash): the figure takes the move's colour and fades back.
+   The colours are apps-page.css's .wl-d's, in either theme. */
+:root {
+  --ap-up: #1f9d55;
+  --ap-dn: #e5484d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ap-up: #3dd68c;
+    --ap-dn: #ff6369;
+  }
+}
+
+.ap-up {
+  animation: ap-up 1.2s ease-out;
+}
+
+.ap-dn {
+  animation: ap-dn 1.2s ease-out;
+}
+
+@keyframes ap-up {
+  from {
+    color: var(--ap-up);
+  }
+}
+
+@keyframes ap-dn {
+  from {
+    color: var(--ap-dn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ap-up,
+  .ap-dn {
+    animation: none;
+  }
+}

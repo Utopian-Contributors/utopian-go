@@ -1,5 +1,5 @@
 /**
- * Alerts on this device, app by app: Social, Wallet.
+ * Alerts on this device, app by app: Cow Trader, Packages, Social, Wallet.
  *
  * One push subscription per browser carries them all; the server keeps which
  * apps it has on (src/apps/push.ts ALERT_APPS). Turning the first one on asks
@@ -8,16 +8,18 @@
  * on shows a notification there and then, saying it is on, so the person sees
  * what an alert from it will look like, and that this device can show one.
  *
- * Shared by Social's notifications (client/notes) and the home page's
- * Notifications sheet (client/prefs).
+ * Shared by the apps' Alerts card (client/apps/kit.js), Social's
+ * notifications (client/notes) and the home page's Notifications sheet (client/prefs).
  */
 
 const API = "/api/social/apps";
 
-/** @typedef {"social" | "wallet"} AlertApp */
+/** @typedef {"cow" | "packages" | "social" | "wallet"} AlertApp */
 
 /** Each app's name, mark, where its alerts lead, and what they tell of. */
 export const ALERT_APPS = /** @type {const} */ ({
+  cow: { name: "Cow Trader", mark: "/ic-cow.svg", url: "/cow", what: "when Cow Trader opens or closes a trade for you" },
+  packages: { name: "Packages", mark: "/ic-packages.svg", url: "/packages", what: "when a package of yours is bought, rebalanced or claimed" },
   social: { name: "Social", mark: "/ic-social.svg", url: "/social/notifications", what: "when someone replies, re-posts or sends you a message" },
   wallet: { name: "Wallet", mark: "/ic-wallet.svg", url: "/wallet", what: "when someone sends you SOL, $UTCC or another token" },
 });

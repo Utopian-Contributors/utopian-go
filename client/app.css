@@ -263,7 +263,7 @@ body.home #ac {
 }
 
 /*
- * Home-only tiles: Wallet, Social, Games. Hidden elsewhere for the same reason
+ * Home-only tiles: Wallet, Social, Games, Cow Trader, Packages. Hidden elsewhere for the same reason
  * as the price strip below.
  *
  * Two columns of square-ish rows: Wallet spans two rows on the left, Social
@@ -358,6 +358,10 @@ body.home .hm-games {
   --lo: #a51f1f;
 }
 
+/* Cow Trader's and Packages' tiles carry their colours in their markup
+   (client/index.html): pasture green under the cow, a deep violet the
+   scale's gold stands out on. Two rules here cost the page more. */
+
 /* The copy of a tile that grows over the screen on a tap (js/tilezoom.js). */
 body.home .hm-t.hm-zoom {
   position: fixed;
@@ -372,6 +376,8 @@ body.home .hm-fill {
   position: absolute;
   inset: 0;
   z-index: 1;
+  /* A tile without a section page of its own (Cow Trader, Packages) floods in its own dark shade. */
+  background: var(--lo);
 }
 
 body.home .hm-wallet .hm-fill { background: var(--fill-wallet); }
@@ -481,12 +487,20 @@ body.home .hm-a img {
   mask-image: radial-gradient(circle at 50% 45%, #000 30%, transparent 62%);
 }
 
-/* A third of a phone's width: the full-size mark crowds the price. */
+/* A third of a phone's width: the full-size mark crowds the price. Cow
+   Trader's and Packages' tiles (the two with their colours inline, so
+   [style]) have marks wide enough to run under their names: smaller there. */
 @media (max-width: 620px) {
   body.home .hm-a img {
     top: -12px;
     right: -9px;
     height: 76px;
+  }
+
+  body.home .hm-t[style] img {
+    height: 100px;
+    right: -14px;
+    bottom: -20px;
   }
 }
 

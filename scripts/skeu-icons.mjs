@@ -18,7 +18,11 @@
  * One mark is not the package's and not this script's: client/ic-flippers.svg,
  * Pinball's on the games list. The package has no flipper, so it is drawn by
  * hand in the package's manner (a top-lit gradient, a darker edge, a gloss)
- * and checked in as it is; this script leaves it alone.
+ * and checked in as it is; this script leaves it alone. Cow Trader's cow,
+ * client/ic-cow.svg, is the same: the package has no cow. Majors' mark,
+ * client/ic-pk-majors.svg, is Bitcoin's own logo, not drawn here. Packages'
+ * mark, client/ic-packages.svg, is the package's package-open with Bitcoin,
+ * Solana and Ether coins laid inside it, composed by hand and checked in.
  *
  * Nor are the badges won at the games (src/social/shop.ts GAME_BADGES):
  * bd-sn1…5.svg, five snakes creeping up in wide S-curves, tail to tongue, and bd-pb1…5.svg, five
@@ -39,6 +43,9 @@ const MARKS = {
   "ic-add": "user-plus",
   "ic-apple": "apple",
   "ic-audio": "audio-lines",
+  "ic-pk-ai": "lightbulb",
+  "ic-pk-hardware": "cpu",
+  "ic-pk-entertainment": "clapperboard",
   "ic-bell": "bell",
   "ic-cash": "banknote",
   "ic-chat": "message-circle",

@@ -161,7 +161,7 @@ const keyCache = new Map<string, Buffer>();
  * a copy of the database opens nothing sealed under it. Production refuses to
  * go on without it. Elsewhere one is made once and kept in the social data dir.
  */
-function envKey(name: "WALLET_KEY" | "PASSWORD_PEPPER", file: string): Buffer {
+export function envKey(name: "WALLET_KEY" | "PASSWORD_PEPPER" | "BASKET_KEY" | "COW_BOT_KEY", file: string): Buffer {
   const held = keyCache.get(name);
   if (held) return held;
   const raw = process.env[name];
@@ -197,7 +197,7 @@ function pepperKey(): Buffer {
   return envKey("PASSWORD_PEPPER", "password-pepper");
 }
 
-function sealWith(key: Buffer, text: string): KeyBox {
+export function sealWith(key: Buffer, text: string): KeyBox {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   const ct = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
@@ -208,7 +208,7 @@ function sealWith(key: Buffer, text: string): KeyBox {
   };
 }
 
-function openWith(key: Buffer, box: KeyBox): string {
+export function openWith(key: Buffer, box: KeyBox): string {
   const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(box.iv, "base64url"));
   decipher.setAuthTag(Buffer.from(box.tag, "base64url"));
   return Buffer.concat([
