@@ -30,7 +30,7 @@
  *
  * Every copy keeps its ETag, the hash of the state it holds. When the network
  * comes back, client/offline asks the server about each copy it showed by tag
- * alone, and offers Update only where the state has moved.
+ * alone, and reloads the page only where the state has moved.
  *
  * What is stored is this device's own state: on a logout, or a 401 that says
  * the session is gone, the API copies go with it, and so do the copies of the
@@ -377,7 +377,7 @@ async function asset(event, hashed) {
     // 200 only: a 206 (a voice memo, played in ranges) is a slice, and a cache refuses one.
     (r) => r.status === 200 && keep(ASSETS, event.request, r.clone()),
     event.clientId,
-    // A picture or an icon is not what Update is for.
+    // A picture or an icon is not worth a reload.
     () => false,
   );
   if (response) return response;

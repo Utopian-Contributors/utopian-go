@@ -21,13 +21,11 @@
  * network directly (no-store, which the worker lets through) and reloads once
  * it answers.
  *
- * When the connection comes back by itself, Update is offered only if what
+ * When the connection comes back by itself, the page reloads only if what
  * is on screen is actually out of date. Every copy shown has a tag, the hash
  * of the state it holds (src/state.ts); the server is asked about each by its
  * tag alone, and answers 304 and nothing more when the state is the same. One
- * 200 is a difference, and gets the Update button rather than a reload nobody
- * asked for: floating over the content, on top of the bottom tabs on a
- * phone, under the search field on a wide screen.
+ * 200 is a difference, and the page reloads to show the live state.
  *
  * It also seeds the cache. A first visit runs before the worker is in charge,
  * and the first after an update under the old one, so nothing it fetched
@@ -36,7 +34,6 @@
  */
 
 import { createElement } from "skeu-icons";
-import CloudDownload from "skeu-icons/icons/cloud-download";
 import Close from "skeu-icons/icons/x";
 
 const CSS = `
@@ -56,12 +53,7 @@ body.ug-off .lg::after{filter:grayscale(1)}
 .ugo-x{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;display:grid;place-items:center;
  width:44px;height:44px;border:0;border-radius:50%;background:none;color:var(--f);cursor:pointer}
 .ugo-x:hover{background:rgba(127,127,127,.14)}
-.ugu{position:fixed;z-index:65;display:inline-flex;align-items:center;gap:8px;padding:12px 22px 12px 18px;
- border:0;border-radius:999px;background:var(--buy);color:var(--buy-ink);font:600 15px/1 var(--ff);
- box-shadow:0 6px 24px rgba(0,0,0,.22);transform:translateX(-50%);cursor:pointer;animation:ugu-in .25s ease-out}
-.ugu:focus-visible{outline:2px solid var(--buy);outline-offset:3px}
-@keyframes ugu-in{from{opacity:0;translate:0 8px}}
-@media (prefers-reduced-motion:reduce){.ugo,.ugu{animation:none}}
+@media (prefers-reduced-motion:reduce){.ugo{animation:none}}
 `;
 
 /** Set by the panel's x, for the tab: the outage it was closed for is not over until the network answers. */
@@ -91,8 +83,6 @@ const since = Number(meta?.content) || 0;
 
 /** @type {HTMLElement | null} */
 let panel = null;
-/** @type {HTMLElement | null} */
-let update = null;
 /** Every copy on screen, address to tag: what to ask the server about once the network is back. */
 const copies = new Map();
 if (stale && meta.dataset.etag) copies.set(location.href, meta.dataset.etag);
@@ -122,7 +112,7 @@ async function reachable() {
   }
 }
 
-/** Once, the first time anything here is drawn: the panel, the grey logo or Update. */
+/** Once, the first time anything here is drawn: the panel or the grey logo. */
 function styles() {
   if (document.getElementById("ugo-css")) return;
   const style = document.createElement("style");
@@ -200,45 +190,6 @@ function open() {
 }
 
 /**
- * Where Update floats. A phone with Social's bottom tabs: just above them. A
- * phone without: as far off the bottom edge. A wide screen: under the search
- * field, centred on it, or near the top once the field has scrolled away.
- */
-function place() {
-  if (!update) return;
-  const tabs = document.querySelector("body.soc #tb");
-  const field = document.querySelector("form.sf");
-  update.style.top = update.style.bottom = "";
-  if (matchMedia("(max-width: 900px)").matches) {
-    const above = tabs ? innerHeight - tabs.getBoundingClientRect().top : 0;
-    update.style.bottom = `${above + 16}px`;
-    update.style.left = "50%";
-  } else if (field) {
-    const box = field.getBoundingClientRect();
-    update.style.top = `${Math.max(12, box.bottom + 12)}px`;
-    update.style.left = `${box.left + box.width / 2}px`;
-  } else {
-    update.style.top = "16px";
-    update.style.left = "50%";
-  }
-}
-
-function offerUpdate() {
-  if (update) return;
-  styles();
-  update = document.createElement("button");
-  update.type = "button";
-  update.className = "ugu";
-  update.append(createElement(CloudDownload, { size: 20 }), "Update");
-  update.addEventListener("click", () => location.reload());
-  document.body.append(update);
-  place();
-}
-
-addEventListener("resize", place);
-addEventListener("scroll", place, { passive: true });
-
-/**
  * While offline, ask now and then whether the network is back. A phone that
  * lost its Wi-Fi often hangs rather than fails, and recovers without any
  * "online" event; a page left open would otherwise stay grey until tapped.
@@ -259,8 +210,6 @@ function goOffline() {
   styles();
   probe();
   document.body.classList.add("ug-off");
-  update?.remove();
-  update = null;
   open();
 }
 
@@ -295,7 +244,7 @@ async function outOfDate() {
 
 /**
  * The connection is back: the panel goes, and with it the grey, and the next
- * outage gets its panel again. Update only if something on screen is out of
+ * outage gets its panel again. Reload only if something on screen is out of
  * date; a page whose copies all still hold is as good as live.
  */
 let settling = null;
@@ -306,7 +255,7 @@ function backOnline() {
       shut(false);
       close();
       document.body.classList.remove("ug-off");
-      if (changed || (await outOfDate())) offerUpdate();
+      if (changed || (await outOfDate())) return location.reload();
       copies.clear();
       changed = false;
     } finally {
