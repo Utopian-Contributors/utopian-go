@@ -30,7 +30,7 @@ import { sendAvatar, sendBadge, sendPostAudio, sendPostPhoto, socialRouter } fro
 import { badgeFor, isBadgePng, markOf, statusFor } from "./shop";
 import { BETS, CHERRIES, FRUITS, MAX_CREDITS, REELS, START, STATUS_PRICE, THREE, WEIGHTS, isBet, isOver, lineOf, payout, settle } from "./slots";
 import { GAP_MS, PAUSE_MS, PINBALL_BURST, RALLY_LAG_MS, endRally, endSession, endShotgun, openSessions, resetSessions, setMult, startSession, syncSession } from "./play";
-import { CARS, CHECKPOINTS, FINISH_BONUS, lapTime, priceOf } from "./rally";
+import { CARS, CHECKPOINTS, COURSES, type CourseId, FINISH_BONUS, type Laps, earnedBy, lapTime, priceOf } from "./rally";
 import { buildTrack, coinCount, coinsBefore, reachMs as rallyReachMs } from "./rallyTrack";
 import { BADGE_PRICE, SEGMENTS, WHEEL_AMMO, applyPrize, emptyKit, maxEarned, reachMs, spinPrice, waveSize } from "./shotgun";
 import { type Dir, type SnakeState, BACK, COLS, DIRS, LETTER, ROWS, advance, fresh, lay, seeded, stepMsAt } from "./snakeRules";
@@ -3565,31 +3565,40 @@ test("Shotgun: a synced game's credits are held to its waves, and banked at the 
   assert.equal(openSessions(), 0);
 });
 
-test("Rally: the course closes on itself, and its coins, checkpoints and prices add up", () => {
-  const track = buildTrack();
-  const gap = Math.hypot(track.p[0] - track.p[(track.n - 1) * 3], track.p[2] - track.p[(track.n - 1) * 3 + 2]);
-  assert.ok(gap < 2, `the lap ends ${gap} m from its start`);
-  assert.equal(coinsBefore(CHECKPOINTS), coinCount());
-  for (let k = 1; k <= CHECKPOINTS; k++) assert.ok(coinsBefore(k) >= coinsBefore(k - 1));
-  assert.ok(track.road.includes(0), "a jump has a gap");
-  assert.ok(track.inLoop.includes(1), "there is a loop");
+test("Rally: every course closes on itself, and its coins, checkpoints and prices add up", () => {
+  for (const { id } of COURSES) {
+    const track = buildTrack(id);
+    const gap = Math.hypot(track.p[0] - track.p[(track.n - 1) * 3], track.p[2] - track.p[(track.n - 1) * 3 + 2]);
+    assert.ok(gap < 2, `${id}: the lap ends ${gap} m from its start`);
+    assert.equal(coinsBefore(id, 1, CHECKPOINTS), coinCount(id));
+    assert.equal(coinsBefore(id, 5, CHECKPOINTS * 5), coinCount(id) * 5, "the coins come back every lap");
+    for (let k = 1; k <= CHECKPOINTS * 3; k++) assert.ok(coinsBefore(id, 3, k) >= coinsBefore(id, 3, k - 1));
+    assert.ok(track.road.includes(0), `${id}: a jump has a gap`);
+    if (id !== "country") {
+      assert.ok(track.highways.length > 0 && track.tunnel.includes(1), `${id}: a highway between tunnels`);
+      for (const h of track.highways) assert.ok(track.tunnel[h.a - 1] && track.tunnel[h.b], `${id}: the highway runs from a tunnel into a tunnel`);
+    }
+  }
+  assert.ok(buildTrack("country").inLoop.includes(1), "there is a loop");
   assert.equal(priceOf("car:red"), null);
   assert.equal(priceOf(`car:${CARS[1].id}`), CARS[1].price);
   assert.equal(priceOf("bd:rl3"), 2500);
   assert.equal(priceOf("bd:sg1"), null);
   assert.equal(lapTime(64_371), "1:04.37");
+  // The longer races pay more, finished; a race not finished keeps its coins.
+  assert.deepEqual([earnedBy(40, true, 1), earnedBy(40, true, 3), earnedBy(40, true, 5), earnedBy(40, false, 5)], [65, 98, 130, 40]);
 });
 
-test("Rally: a synced race is held to the course, and its time to the server's clock", () => {
+test("Rally: a synced race is held to its course and laps, and its time to the server's clock", () => {
   resetSessions();
   const t0 = 1_000_000;
   /** A race synced every two seconds, each checkpoint as soon as it can be reached, every coin taken. */
-  function drive(id: string, upTo = CHECKPOINTS): number {
-    syncSession("amy", "rally", { id, k: 0, c: 0 }, t0);
+  function drive(id: string, upTo = CHECKPOINTS, course: CourseId = "country", laps: Laps = 1): number {
+    syncSession("amy", "rally", { id, k: 0, c: 0, m: course, l: laps }, t0);
     let at = t0;
     for (let k = 1; k <= upTo; k++) {
-      at = Math.max(at + 1, t0 + Math.ceil(rallyReachMs(k)));
-      syncSession("amy", "rally", { id, k, c: coinsBefore(k) }, at);
+      at = Math.max(at + 1, t0 + Math.ceil(rallyReachMs(course, k)));
+      syncSession("amy", "rally", { id, k, c: coinsBefore(course, laps, k) }, at);
     }
     return at;
   }
@@ -3600,20 +3609,37 @@ test("Rally: a synced race is held to the course, and its time to the server's c
   const g = startSession("amy", "rally", t0);
   syncSession("amy", "rally", { id: g.id, k: 0, c: 0 }, t0);
   // Coins that lie past the next checkpoint.
-  assert.throws(() => syncSession("amy", "rally", { id: g.id, k: 0, c: coinsBefore(0) + 1 }, t0 + 2000), /coins/);
+  assert.throws(() => syncSession("amy", "rally", { id: g.id, k: 0, c: coinsBefore("country", 1, 0) + 1 }, t0 + 2000), /coins/);
+  // No such course, nor laps; and a race can't change its course once started.
+  assert.throws(() => syncSession("amy", "rally", { id: startSession("amy", "rally", t0).id, k: 0, c: 0, m: "moon" }, t0), /race/);
+  assert.throws(() => syncSession("amy", "rally", { id: startSession("amy", "rally", t0).id, k: 0, c: 0, l: 2 }, t0), /race/);
+  const m = startSession("amy", "rally", t0);
+  syncSession("amy", "rally", { id: m.id, k: 0, c: 0, m: "desert", l: 3 }, t0);
+  assert.throws(() => syncSession("amy", "rally", { id: m.id, k: 0, c: 0, m: "mountains" }, t0 + 2000), /race/);
   // Crashed before the line: its coins, no time.
   const c = startSession("amy", "rally", t0);
   const crashed = drive(c.id, 4);
-  assert.deepEqual(endRally("amy", { id: c.id, k: 4, c: coinsBefore(4) }, crashed + 500), { coins: coinsBefore(4), earned: coinsBefore(4), ms: null });
+  const four = coinsBefore("country", 1, 4);
+  assert.deepEqual(endRally("amy", { id: c.id, k: 4, c: four }, crashed + 500), { coins: four, earned: four, ms: null, course: "country", laps: 1 });
   // Finished: a time that agrees with the server's clock counts, with the bonus.
   const f = startSession("amy", "rally", t0);
   const done = drive(f.id);
   const took = done + 1000 - t0;
-  assert.deepEqual(endRally("amy", { id: f.id, k: CHECKPOINTS, c: coinCount(), t: took - 500 }, done + 1000), { coins: coinCount(), earned: coinCount() + FINISH_BONUS, ms: took - 500 });
+  const all = coinCount("country");
+  assert.deepEqual(endRally("amy", { id: f.id, k: CHECKPOINTS, c: all, t: took - 500 }, done + 1000), { coins: all, earned: all + FINISH_BONUS, ms: took - 500, course: "country", laps: 1 });
   // A time much faster than the race took is refused.
   const h = startSession("amy", "rally", t0);
   const done2 = drive(h.id);
-  assert.throws(() => endRally("amy", { id: h.id, k: CHECKPOINTS, c: coinCount(), t: done2 - t0 - RALLY_LAG_MS - 2000 }, done2), /time/);
+  assert.throws(() => endRally("amy", { id: h.id, k: CHECKPOINTS, c: all, t: done2 - t0 - RALLY_LAG_MS - 2000 }, done2), /time/);
+  // Three laps of the Mountains: past the first lap's line is not the finish; three laps is, paid half again.
+  const three = startSession("amy", "rally", t0);
+  const lapped = drive(three.id, CHECKPOINTS + 2, "mountains", 3);
+  assert.equal(endRally("amy", { id: three.id, k: CHECKPOINTS + 2, c: coinsBefore("mountains", 3, CHECKPOINTS + 2) }, lapped + 500).ms, null);
+  const whole = startSession("amy", "rally", t0);
+  const end = drive(whole.id, CHECKPOINTS * 3, "mountains", 3);
+  const coins = coinCount("mountains") * 3;
+  const won = endRally("amy", { id: whole.id, k: CHECKPOINTS * 3, c: coins, t: end + 1000 - t0 }, end + 1000);
+  assert.deepEqual(won, { coins, earned: earnedBy(coins, true, 3), ms: end + 1000 - t0, course: "mountains", laps: 3 });
   assert.equal(openSessions(), 0);
 });
 
@@ -3622,7 +3648,13 @@ test("Rally over HTTP: a synced race banks its coins, puts its lap on the board,
   try {
     const amy = await join("amy");
     const first = await amy("GET", "/api/social/rally");
-    assert.deepEqual([first.json.signed, first.json.best, first.json.bank], [true, 0, { credits: 0, items: [] }]);
+    assert.deepEqual([first.json.signed, first.json.best, first.json.bank, first.json.course, first.json.laps], [true, 0, { credits: 0, items: [] }, "country", 1]);
+    assert.equal((await amy("GET", "/api/social/rally?c=moon&l=1")).status, 400);
+    // Each course and lap count is its own board: a time put on one is not on another.
+    await sql.query("INSERT INTO rally_races (name, course, laps, ms, at) VALUES ('amy', 'desert', 3, 400000, 1)");
+    const desert = await amy("GET", "/api/social/rally?c=desert&l=3");
+    assert.deepEqual([desert.json.best, desert.json.top], [400000, [{ name: "amy", ms: 400000 }]]);
+    assert.deepEqual((await amy("GET", "/api/social/rally?c=desert&l=1")).json.top, []);
     // A race that stopped at the start: no time, nothing banked, and nothing on the board.
     const { id } = (await amy("POST", "/api/social/rally/start")).json;
     assert.equal((await amy("POST", "/api/social/rally/sync", { id, k: 0, c: 0 })).status, 200);

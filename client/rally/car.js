@@ -15,12 +15,17 @@
  * a crate fast. Off the course altogether (into a jump's gap, over a
  * barrier) it is put back where it left the road.
  *
+ * A race is one lap or several; the coins and boosts come back each lap.
+ * On a highway there is traffic (traffic.js): nosing into a car is a bump,
+ * ramming one fast, or swiping it hard, totals the car.
+ *
  * Steps are fixed (STEP), so a lap is timed in whole steps and plays the same
  * whatever the screen's frame rate.
  */
 import { CHECKPOINTS } from "../../src/social/rally.ts";
 import { checkpointAt, fromStart } from "../../src/social/rallyTrack.ts";
 import { WALL_H } from "./scene.js";
+import { gap, stepTraffic, traffic } from "./traffic.js";
 
 /** @typedef {import("../../src/social/rallyTrack.ts").Track} Track */
 
@@ -41,6 +46,12 @@ const WHEELBASE = 2.6;
 const CRASH_WALL = 17;
 const CRASH_CRATE = 15;
 const CRASH_LAND = 24;
+/** Faster than this into the back of a car, or across into its side, and the car is totalled. m/s. */
+const CRASH_CAR = 12;
+const CRASH_SWIPE = 8;
+/** Two cars touch closer than these, along and across. */
+const CAR_LEN = 4.5;
+const CAR_W = 1.95;
 /** A boost lasts this long; a pad gives this much. Seconds. */
 export const BOOST_TIME = 2.2;
 const PAD_TIME = 1.1;
@@ -72,7 +83,7 @@ function reach(r, n) {
 }
 
 /** @typedef {{gas: number, brake: number, steer: number, pitch: number}} Input */
-/** @typedef {"coin" | "boost" | "pad" | "fire" | "wall" | "crate" | "land" | "air" | "crash" | "fell" | "checkpoint" | "finish"} Event */
+/** @typedef {"coin" | "boost" | "pad" | "fire" | "wall" | "crate" | "car" | "land" | "air" | "crash" | "fell" | "checkpoint" | "lap" | "finish"} Event */
 
 /* ---------- Vectors ---------- */
 
@@ -160,11 +171,18 @@ const along = (tr, a, b) => {
   return d;
 };
 
-/** A race on `tr`, on the grid behind the line. @param {Track} tr */
-export function race(tr) {
+/**
+ * A race of `laps` on `tr`, on the grid behind the line, its traffic in the
+ * paints `kinds` of them.
+ * @param {Track} tr @param {number} [laps] @param {number} [kinds]
+ */
+export function race(tr, laps = 1, kinds = 4) {
   const s = tr.start - 4;
   return {
     tr,
+    laps,
+    /** The highway's traffic. */
+    traffic: traffic(tr, kinds),
     /** @type {"ground" | "air" | "wreck"} */
     mode: "ground",
     s,
@@ -236,6 +254,7 @@ export const speed = (r) => (r.mode === "ground" ? Math.hypot(r.vt, r.vr) : Math
 export function step(r, input) {
   const dt = STEP;
   if (r.mode === "wreck") {
+    if (r.traffic.cars.length) stepTraffic(r.traffic, r.tr, { s: r.s, u: r.u, v: 0 }, dt);
     wreck(r, dt);
     return;
   }
@@ -244,6 +263,7 @@ export function step(r, input) {
     input = { gas: 0, brake: 0.4, steer: 0, pitch: 0 };
   } else r.steps++;
   r.boostT = Math.max(0, r.boostT - dt);
+  if (r.traffic.cars.length) stepTraffic(r.traffic, r.tr, { s: r.s, u: r.u, v: speed(r) }, dt);
   r.steer += (input.steer - r.steer) * Math.min(1, dt * 12);
   if (r.mode === "ground") ground(r, input, dt);
   else air(r, input, dt);
@@ -325,6 +345,55 @@ function ground(r, input, dt) {
   }
   walls(r);
   crates(r);
+  if (r.mode === "ground" && r.traffic.cars.length) cars(r);
+}
+
+/**
+ * The traffic, as boxes in the road's terms: nosed into from behind or
+ * leaned on from beside, a bump that costs speed; rammed, or swiped hard, a
+ * wreck.
+ * @param {Race} r
+ */
+function cars(r) {
+  const tr = r.tr;
+  for (const c of r.traffic.cars) {
+    if (!c.on) continue;
+    const ds = gap(tr, r.s, c.s);
+    const du = r.u - c.u;
+    if (Math.abs(ds) >= CAR_LEN || Math.abs(du) >= CAR_W) continue;
+    const os = CAR_LEN - Math.abs(ds);
+    const ou = CAR_W - Math.abs(du);
+    const cu = (c.u - c.pu) / STEP;
+    if (os / CAR_LEN < ou / CAR_W) {
+      // End on: the racer behind it (n < 0), or backed into it.
+      const n = Math.sign(ds) || -1;
+      const into = -(r.vt - c.v) * n;
+      r.s += n * os;
+      r.progress += n * os;
+      if (into <= 0) continue;
+      // Only the racer's own fault wrecks it: a car closing on it from behind is the car's.
+      if (into > CRASH_CAR && n < 0) {
+        total(r, "Rammed a car", 0);
+        return;
+      }
+      r.vt = c.v - n * into * 0.35;
+      c.v = Math.max(0, c.v + -n * into * 0.25);
+      if (into > 1) r.events.push("car");
+    } else {
+      const n = Math.sign(du) || 1;
+      const into = -(r.vr - cu) * n;
+      r.u += n * ou;
+      if (into <= 0) continue;
+      if (into > CRASH_SWIPE) {
+        total(r, "Swiped a car", -n);
+        return;
+      }
+      r.vr = cu + n * into * 0.5;
+      r.vt *= 0.94;
+      c.u -= n * 0.15;
+      if (into > 1) r.events.push("car");
+    }
+  }
 }
 
 /** The barriers either side: a scrape and a bounce, or a wreck. @param {Race} r */
@@ -677,20 +746,29 @@ function pickUp(r) {
   });
 }
 
-/** Checkpoints passed in order, and the line. @param {Race} r */
+/**
+ * Checkpoints passed in order, the line each lap (its coins and boosts back
+ * on the road), and the line at the last.
+ * @param {Race} r
+ */
 function lap(r) {
   if (r.finished || r.crashed) return;
   const len = r.tr.len;
-  while (r.checkpoints < CHECKPOINTS && r.progress >= checkpointAt(len, r.checkpoints + 1)) {
+  const all = CHECKPOINTS * r.laps;
+  while (r.checkpoints < all && r.progress >= checkpointAt(len, r.checkpoints + 1)) {
     r.checkpoints++;
-    if (r.checkpoints === CHECKPOINTS) {
+    if (r.checkpoints === all) {
       r.finished = true;
       r.events.push("finish");
+    } else if (r.checkpoints % CHECKPOINTS === 0) {
+      r.taken.fill(0);
+      r.cans.fill(0);
+      r.events.push("lap");
     } else r.events.push("checkpoint");
   }
 }
 
-/** How far round the lap the car is, 0…1, for the ghost's gap. @param {Race} r */
-export const share = (r) => Math.max(0, r.progress) / r.tr.len;
+/** The lap the car is on, 1…laps. @param {Race} r */
+export const lapOf = (r) => Math.min(r.laps, Math.floor(r.checkpoints / CHECKPOINTS) + 1);
 
 export { fromStart };

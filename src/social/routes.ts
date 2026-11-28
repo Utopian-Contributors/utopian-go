@@ -161,7 +161,7 @@ import { solanaPubkey } from "./pay";
 import { sendFor } from "./send";
 import { BADGE_BYTES, PACKS, STATUSES, type BoardGame, badgeFor, badgesForRank, isBadgePng, isPack, isShotgunBadge, isStatus, markOf, statusFor } from "./shop";
 import { endRally, endSession, endShotgun, setMult, startSession, syncSession, unstarted } from "./play";
-import { MAX_CREDITS as RALLY_MAX, priceOf } from "./rally";
+import { MAX_CREDITS as RALLY_MAX, isCourse, isLaps, priceOf } from "./rally";
 import { BADGE_PRICE, SEGMENTS, applyPrize } from "./shotgun";
 import { drawStops, newSeed } from "./slotDraw";
 import { BETS, DAY_MS, GAMES_A_DAY, START, STATUS_PRICE, dayOf, isBet, isOver, lineOf, payout, settle } from "./slots";
@@ -1314,22 +1314,31 @@ socialRouter.post(
 
 // —— Rally (src/social/rally.ts) ——
 //
-// Its board is of lap times, fastest first; signed in, its credits are the
-// account's, banked from races played under a live session (play.ts) and
-// spent on its cars and badges.
+// Its boards are of race times, fastest first, one a course and a number of
+// laps; signed in, its credits are the account's, banked from races played
+// under a live session (play.ts) and spent on its cars and badges.
 
-/** The board, and signed in: the fastest lap, the bank, and the badge worn. */
+/** The board asked for: ?c=<course>&l=<laps>, the Countryside's one lap when not said. */
+function rallyBoardOf(query: Record<string, unknown>): { course: string; laps: number } {
+  const course = query.c ?? "country";
+  const laps = Number(query.l ?? 1);
+  if (!isCourse(course) || !isLaps(laps)) throw new SocialError(400, "There’s no such board.");
+  return { course, laps };
+}
+
+/** A board, and signed in: the fastest race on it, the bank, and the badge worn. */
 socialRouter.get(
   "/rally",
   readLimit,
-  wrap(async (_req, res) => {
+  wrap(async (req, res) => {
     const me = currentUser(res);
-    const top = await rallyTop();
+    const board = rallyBoardOf(req.query);
+    const top = await rallyTop(board);
     if (!me) {
-      res.json({ top, signed: false });
+      res.json({ ...board, top, signed: false });
       return;
     }
-    res.json({ top, signed: true, best: await rallyBest(me.name), bank: await rallyBank(me.name), badge: me.badge ?? "" });
+    res.json({ ...board, top, signed: true, best: await rallyBest(me.name, board), bank: await rallyBank(me.name), badge: me.badge ?? "" });
   }),
 );
 
@@ -1344,7 +1353,7 @@ socialRouter.post(
   }),
 );
 
-/** A sync: {id, k, c, p?}, the checkpoints passed and the coins collected. */
+/** A sync: {id, k, c, p?, m?, l?}, the checkpoints passed and the coins collected; on the first, the course and the laps. */
 socialRouter.post(
   "/rally/sync",
   requireAuth,
@@ -1356,7 +1365,7 @@ socialRouter.post(
   }),
 );
 
-/** The end of a race: {id, k, c, t?}. Its credits banked, its lap on the board when it finished. */
+/** The end of a race: {id, k, c, t?}. Its credits banked, its time on its board when it finished. */
 socialRouter.post(
   "/rally/end",
   requireAuth,
@@ -1366,9 +1375,10 @@ socialRouter.post(
     assertSameOrigin(req);
     const me = requireUser(res);
     const now = Date.now();
-    const { earned, ms } = endRally(me.name, req.body ?? {}, now);
-    const out = await finishRally({ name: me.name, earned, ms, max: RALLY_MAX, at: now });
-    res.json({ earned, ms, ...out, top: await rallyTop() });
+    const { earned, ms, course, laps } = endRally(me.name, req.body ?? {}, now);
+    const board = { course, laps };
+    const out = await finishRally({ name: me.name, earned, ms, board, max: RALLY_MAX, at: now });
+    res.json({ earned, ms, ...board, ...out, top: await rallyTop(board) });
   }),
 );
 

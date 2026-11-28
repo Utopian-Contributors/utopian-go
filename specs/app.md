@@ -368,22 +368,46 @@ POST /api/social/shotgun/end  {id, w, e} → {banked, wave, bank}
 POST /api/social/shotgun/buy {badge}     → {bank, items}
 ```
 
-**Rally** is the fifth game: one lap of a 3D course, from a standing start, as fast as it can
-be driven. Like the others it is a page anyone may open signed out, offline first.
+**Rally** is the fifth game: one, three or five laps of a 3D course, from a standing start, as
+fast as they can be driven. Like the others it is a page anyone may open signed out, offline
+first.
 
-- **The course.** One closed lap of about 4.4 km (`src/social/rallyTrack.ts`, shared by the
-  server and the page): rolling hills, bumps, a chicane with a crate at each apex, a banked
-  hairpin, a loop, two jumps over gaps (the second leans as it leaves, so the car rolls in the
-  air), boost pads, and a generated bend home to the line. It is laid out as a list of pieces
-  and built into a centreline sampled every metre, each sample with the road's frame. The page
-  draws it with its own small WebGL renderer (`client/rally/gl.js`, `scene.js`): asphalt, kerbs,
-  barriers, the bank the road sits on, a chequered gantry, trees, coins, boosts and crates.
+- **The courses** (`src/social/rallyTrack.ts`, shared by the server and the page), picked
+  between races with the laps:
+  - **Countryside**, about 4.4 km: rolling hills, bumps, a chicane with a crate at each apex, a
+    banked hairpin, a loop, two jumps over gaps (the second leans as it leaves, so the car rolls
+    in the air), and boost pads.
+  - **Mountains**, about 4.9 km: through a tunnel onto a three-lane highway, out through
+    another, then up a pass by two switchbacks, a jump off the top, a long descent and a
+    chicane. Peaks all round, the tall ones snow-capped, and pine forest.
+  - **Desert**, about 4.8 km: dunes, a jump over a dry wash, through a mesa onto a highway and
+    out through another, a chicane and a second jump, past two oases (a pool, grass, palms, mud
+    houses whose windows light up at night). Mesas in bands of red, dunes, cacti, scrub; palms
+    along the start.
+
+  Each is laid out as a list of pieces (straights, bends, hills, jumps, a loop, tunnels,
+  highways), closed by a generated bend home to the line, and built into a centreline sampled
+  every metre, each sample with the road's frame. The page draws it with its own small WebGL
+  renderer (`client/rally/gl.js`, `scene.js`, `lands.js`): asphalt, kerbs, barriers in the
+  course's paint, the bank the road sits on, a chequered gantry, what grows on the ground, coins,
+  boosts and crates. A **highway** has three lanes (two dashed lines, white edge lines, concrete
+  barriers) and green sign gantries. A **tunnel** is bored through its mountain or mesa: tiled
+  walls, a dark vault, a strip of lights each side of the crown, a concrete portal in a cliff at
+  each mouth. Driving into one, the day outside dims and the tunnel's lamps and the car's
+  headlights come up.
+- **Highway traffic** (`client/rally/traffic.js`, stepped with the race, seeded from the course
+  so every race meets the same traffic). Cars keep to their lanes, faster on the left (19 to 31
+  m/s, slower than the racer), slow behind a slower car (or the racer) and pull out to pass
+  when the lane beside is clear. They come on out of the tunnel before the highway and leave
+  into the tunnel after, only where the racer can't see them come or go. Nosing into one, or
+  leaning on it, is a bump that costs speed; ramming one at more than 12 m/s, or swiping it
+  across at more than 8, totals the car.
 - **Day and night** (`client/rally/world.js`). Night is the device's dark mode, followed live.
   The renderer lights each frame by a look: the sky's light from above and the ground's bounce
   from below, a sun or a moon, fog into the horizon's colour, and things that shine on their
   own (lamp heads, lit windows, car lights). By day a warm, low sun under a sky that fades to a
   hazy horizon. By night a dim moon, stars, dark-blue fog, street lamps every 42 m along the
-  course (none on the loop or near the jumps) whose warm pools light the road (the eight
+  course (none on the loop, near the jumps or in a tunnel) whose warm pools light the road (the eight
   nearest the car light each frame), the car's headlights lighting a cone of road ahead, and
   the loop lit by studs down its middle and strips along its sides, with softer lights hung
   inside it. Car lights work by day and night: tail lights brighten when braking, and at night
@@ -403,15 +427,21 @@ be driven. Like the others it is a page anyone may open signed out, offline firs
   air, roll and pitch), a round boost button over the pedal (lit, with the boosts carried on its
   corner; grey with none) and a gas pedal. On a keyboard the arrows or WASD,
   Space to boost, R to restart, Esc to pause; no controls are drawn.
-- **Credits.** Every coin is a credit and finishing pays 25 more. Signed out (or with the server
+- **Laps and credits.** Every coin is a credit, and the coins and boosts come back each lap;
+  finishing pays 25 more. A finished three-lap race pays its coins and bonus ×1.5, a five-lap
+  race ×2 (`LAP_MODES`, `earnedBy` in `src/social/rally.ts`); a race not finished keeps its
+  coins at face value. The HUD shows the lap in a longer race. Signed out (or with the server
   out of reach as the page opens) the device keeps the credits, the cars they bought, the
-  chosen car and its five best laps (`localStorage` `ug.rl`). Signed in, the credits are the
-  account's (`rally_banks`): a race is played under a live session (`games/live.js`) synced with
-  the checkpoints passed (sixteen to a lap) and the coins taken; none sooner than a car flat
-  out could get there, no more coins than lie before the next checkpoint. A finished race's
-  time is the page's own clock, which has to agree with the time the server saw it take, less
-  the network's trips. Its credits are banked even if it was totalled, and a finished lap goes
-  on the board (`rally`, each account's fastest).
+  chosen car, the course and laps picked, and its five best times on each board
+  (`localStorage` `ug.rl`). Signed in, the credits are the account's (`rally_banks`): a race is
+  played under a live session (`games/live.js`) whose first sync names its course and laps
+  (`m`, `l`; fixed from then on), synced with the checkpoints passed (sixteen to a lap,
+  counting on round the laps) and the coins taken; none sooner than a car flat out could get
+  there, no more coins than lie before the next checkpoint. A finished race's time is the
+  page's own clock, which has to agree with the time the server saw it take, less the
+  network's trips. Its credits are banked even if it was totalled, and a finished race goes on
+  its board (`rally_races`, each account's fastest per course and laps; the first board's laps,
+  from before there were courses, are the Countryside's one-lap board).
 - **The store.** Six cars, each a body style drawn from what defines its kind of car (lofted
   in `client/rally/scene.js`): Rally Red (free) a WRC hatch with a roof scoop, a roof wing, mud
   flaps and spot lamps; Sky Blue a fastback coupe with a ducktail; Lime Rush a GT3 racer with
@@ -424,15 +454,18 @@ be driven. Like the others it is a page anyone may open signed out, offline firs
   turns. Cars bought with banked credits are `unlocks` (`car:<id>`, how `rally`). The badges
   (Checkered Flag, Steering Wheel, Speedometer, Rally Tyre, Trophy; `bd-rl1…5.svg`, 2,500 banked
   credits each, `bd:rl<n>`) are sold in the Shop, which the store links to.
-- **The ghost.** The device's best lap is recorded twenty times a second (`ug.rl.g`) and, with
-  the toggle on, driven again beside the car, see-through. Each checkpoint shows the gap to it.
-- **The board.** The device's best laps, then everyone's top ten, fastest first.
+- **The ghost.** The device's best race on each board is recorded (twenty times a second for a
+  lap, ten for a longer race; `ug.rl.g` for the Countryside's one lap,
+  `ug.rl.g.<course>.<laps>` for the rest) and, with the toggle on, driven again beside the car,
+  see-through. Each checkpoint shows the gap to it.
+- **The board.** One for each course and number of laps: the device's best times on it, then
+  everyone's top ten, fastest first.
 
 ```
-GET  /api/social/rally                     → {top: [{name, ms}], signed, best?, bank?: {credits, items}, badge?}
-POST /api/social/rally/start               → {id, every}
-POST /api/social/rally/sync {id, k, c, p?} → {score}               409 {broken} once it stops counting
-POST /api/social/rally/end  {id, k, c, t?} → {earned, ms, bank, best, rank, top}
+GET  /api/social/rally?c=&l=                     → {course, laps, top: [{name, ms}], signed, best?, bank?: {credits, items}, badge?}
+POST /api/social/rally/start                     → {id, every}
+POST /api/social/rally/sync {id, k, c, p?, m?, l?} → {score}         409 {broken} once it stops counting
+POST /api/social/rally/end  {id, k, c, t?}       → {earned, ms, course, laps, bank, best, rank, top}
 POST /api/social/rally/buy  {item}         → {bank, items}         item: car:<id> or bd:rl<n>
 ```
 

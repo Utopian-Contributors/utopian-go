@@ -53,6 +53,64 @@ export const STUDIO = /** @type {Look} */ ({
   lamp: [0, 0, 0],
 });
 
+/**
+ * Each course's day and night, and its sky's colour overhead by each. The
+ * Mountains' air is clear, and the eye sees far; the Desert's is hazy with
+ * heat by day, its sand warm in the low sun.
+ * @type {Record<string, {day: Look, night: Look, zenith: number[], zenithNight: number[]}>}
+ */
+export const LOOKS = {
+  country: { day: DAY, night: NIGHT, zenith: [0.26, 0.5, 0.86], zenithNight: [0.005, 0.01, 0.035] },
+  mountains: {
+    day: { ...DAY, sun: [0.45, 0.72, -0.3], sunCol: [0.84, 0.8, 0.72], sky: [0.46, 0.54, 0.68], ground: [0.26, 0.28, 0.24], fog: [0.78, 0.86, 0.95], near: 600, far: 1900 },
+    night: { ...NIGHT, sky: [0.05, 0.07, 0.14], fog: [0.025, 0.04, 0.085], near: 220, far: 1100 },
+    zenith: [0.2, 0.42, 0.82],
+    zenithNight: [0.004, 0.01, 0.04],
+  },
+  desert: {
+    day: { ...DAY, sun: [0.55, 0.55, -0.5], sunCol: [0.95, 0.8, 0.6], sky: [0.5, 0.5, 0.54], ground: [0.46, 0.38, 0.27], fog: [0.95, 0.88, 0.76], near: 450, far: 1500 },
+    night: { ...NIGHT, sky: [0.07, 0.07, 0.14], ground: [0.05, 0.04, 0.04], fog: [0.05, 0.045, 0.09], near: 200, far: 1000 },
+    zenith: [0.28, 0.52, 0.85],
+    zenithNight: [0.01, 0.01, 0.04],
+  },
+};
+
+/** In a tunnel: little light from outside, its own lamps on, and the car's headlights. */
+const TUNNEL = /** @type {Look} */ ({
+  sun: [0, 1, 0],
+  sunCol: [0.03, 0.03, 0.03],
+  sky: [0.13, 0.13, 0.14],
+  ground: [0.06, 0.06, 0.06],
+  fog: [0, 0, 0],
+  near: 0,
+  far: 0,
+  night: true,
+  lamp: [1.0, 0.82, 0.55],
+});
+
+/**
+ * `look` as far into a tunnel as `k` (0…1): the light from outside dimming,
+ * the lamps' and the headlights' coming up. Its fog stays the outside's, so
+ * the mouth ahead still shows the day. Into `out`, to make nothing a frame.
+ * @param {Look} look @param {number} k @param {Look} out
+ */
+export function inTunnel(look, k, out) {
+  if (k <= 0) return look;
+  const mix = (/** @type {number[]} */ a, /** @type {number[]} */ b) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  out.sun = look.sun;
+  out.sunCol = mix(look.sunCol, TUNNEL.sunCol);
+  out.sky = mix(look.sky, TUNNEL.sky);
+  out.ground = mix(look.ground, TUNNEL.ground);
+  out.fog = look.fog;
+  out.near = look.near;
+  out.far = look.far;
+  // The headlights go on a little way in (they are not dimmed in, so they switch).
+  out.night = look.night || k > 0.35;
+  // By day the lamps come up from nothing; by night they are on already.
+  out.lamp = look.night ? look.lamp : mix([0, 0, 0], TUNNEL.lamp);
+  return out;
+}
+
 /* ---------- The sky ---------- */
 
 /**
@@ -171,7 +229,7 @@ export function streetLamps(tr) {
     let clear = true;
     for (let k = -40; k <= 40 && clear; k += 2) {
       const j = (i + k + tr.n) % tr.n;
-      if (!tr.road[j] || tr.inLoop[j]) clear = false;
+      if (!tr.road[j] || tr.inLoop[j] || tr.tunnel[j]) clear = false;
     }
     if (!clear) continue;
     const q = at(tr, i);
@@ -411,6 +469,9 @@ export const TRAFFIC = [
   { id: "t1", name: "", price: 0, shape: "rally", body: "#3a5a8c", stripe: "#3a5a8c", roof: "#3a5a8c" },
   { id: "t2", name: "", price: 0, shape: "coupe", body: "#8c2a2a", stripe: "#8c2a2a", roof: "#8c2a2a" },
   { id: "t3", name: "", price: 0, shape: "rally", body: "#e8e4da", stripe: "#e8e4da", roof: "#e8e4da" },
+  { id: "t4", name: "", price: 0, shape: "rally", body: "#2f6b4c", stripe: "#2f6b4c", roof: "#2f6b4c" },
+  { id: "t5", name: "", price: 0, shape: "coupe", body: "#e7b524", stripe: "#1c1f24", roof: "#e7b524" },
+  { id: "t6", name: "", price: 0, shape: "coupe", body: "#2b2e34", stripe: "#2b2e34", roof: "#2b2e34" },
 ];
 
 /** Where a car of the traffic is at `secs`: its place and the way it points. @param {ReturnType<typeof country>["traffic"][number]} c @param {number} secs @param {number} y */

@@ -448,6 +448,21 @@ CREATE TABLE IF NOT EXISTS rally (
   at bigint NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rally_ms ON rally (ms, at);
+-- Rally's boards, one a course and a number of laps (src/social/rally.ts
+-- COURSES, LAP_MODES): each account's fastest race on each, quickest first.
+-- The first board, before there were courses and laps, was the rally table: its
+-- laps are the Countryside's one-lap board, copied here (and nothing writes
+-- to it any more).
+CREATE TABLE IF NOT EXISTS rally_races (
+  name text NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  course text NOT NULL,
+  laps integer NOT NULL,
+  ms integer NOT NULL,
+  at bigint NOT NULL,
+  PRIMARY KEY (name, course, laps)
+);
+CREATE INDEX IF NOT EXISTS rally_races_ms ON rally_races (course, laps, ms, at);
+INSERT INTO rally_races (name, course, laps, ms, at) SELECT name, 'country', 1, ms, at FROM rally ON CONFLICT DO NOTHING;
 -- Rally's credits, banked from synced races; spent on its cars ('car:<id>'
 -- in unlocks) and its badges ('bd:rl<n>'), how 'rally'.
 CREATE TABLE IF NOT EXISTS rally_banks (
@@ -2701,14 +2716,20 @@ export interface RallyBank {
   items: string[];
 }
 
-/** The board: fastest laps first, the earlier of two equal ones ahead. */
-export async function rallyTop(limit = 10): Promise<RallyRow[]> {
-  return many<RallyRow>("SELECT name, ms FROM rally ORDER BY ms, at LIMIT $1", [limit]);
+/** A board: a course, and the laps raced on it. */
+export interface RallyBoard {
+  course: string;
+  laps: number;
 }
 
-/** An account's fastest lap; 0 before its first. */
-export async function rallyBest(name: string): Promise<number> {
-  return (await one<{ ms: number }>("SELECT ms FROM rally WHERE name = $1", [name]))?.ms ?? 0;
+/** A board: fastest races first, the earlier of two equal ones ahead. */
+export async function rallyTop(board: RallyBoard, limit = 10): Promise<RallyRow[]> {
+  return many<RallyRow>("SELECT name, ms FROM rally_races WHERE course = $1 AND laps = $2 ORDER BY ms, at LIMIT $3", [board.course, board.laps, limit]);
+}
+
+/** An account's fastest race on a board; 0 before its first. */
+export async function rallyBest(name: string, board: RallyBoard): Promise<number> {
+  return (await one<{ ms: number }>("SELECT ms FROM rally_races WHERE name = $1 AND course = $2 AND laps = $3", [name, board.course, board.laps]))?.ms ?? 0;
 }
 
 async function rallyItems(name: string, client?: PoolClient): Promise<string[]> {
@@ -2730,26 +2751,38 @@ async function lockRallyBank(client: PoolClient, name: string, at: number): Prom
 }
 
 /**
- * A synced race ended: what it earned banked and, when it finished, its lap
- * on the board if it is the account's fastest. Then the bank, the best, and
- * the place on the board.
+ * A synced race ended: what it earned banked and, when it finished, its time
+ * on its board if it is the account's fastest there. Then the bank, the
+ * best, and the place on the board.
  */
-export async function finishRally(input: { name: string; earned: number; ms: number | null; max: number; at: number }): Promise<{ bank: RallyBank; best: number; rank: number | null }> {
+export async function finishRally(input: {
+  name: string;
+  earned: number;
+  ms: number | null;
+  board: RallyBoard;
+  max: number;
+  at: number;
+}): Promise<{ bank: RallyBank; best: number; rank: number | null }> {
+  const { course, laps } = input.board;
   return tx(async (client) => {
     const credits = Math.min(input.max, (await lockRallyBank(client, input.name, input.at)) + input.earned);
     await client.query("UPDATE rally_banks SET credits = $2, at = $3 WHERE name = $1", [input.name, credits, input.at]);
     if (input.ms) {
       await client.query(
-        `INSERT INTO rally (name, ms, at) VALUES ($1, $2, $3)
-         ON CONFLICT (name) DO UPDATE SET ms = EXCLUDED.ms, at = EXCLUDED.at
-         WHERE rally.ms > EXCLUDED.ms`,
-        [input.name, input.ms, input.at],
+        `INSERT INTO rally_races (name, course, laps, ms, at) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (name, course, laps) DO UPDATE SET ms = EXCLUDED.ms, at = EXCLUDED.at
+         WHERE rally_races.ms > EXCLUDED.ms`,
+        [input.name, course, laps, input.ms, input.at],
       );
     }
-    const mine = await one<{ ms: number; at: number }>("SELECT ms, at FROM rally WHERE name = $1", [input.name], client);
+    const mine = await one<{ ms: number; at: number }>("SELECT ms, at FROM rally_races WHERE name = $1 AND course = $2 AND laps = $3", [input.name, course, laps], client);
     let rank: number | null = null;
     if (mine) {
-      const ahead = await one<{ n: number }>("SELECT count(*)::int AS n FROM rally WHERE ms < $1 OR (ms = $1 AND at < $2)", [mine.ms, mine.at], client);
+      const ahead = await one<{ n: number }>(
+        "SELECT count(*)::int AS n FROM rally_races WHERE course = $1 AND laps = $2 AND (ms < $3 OR (ms = $3 AND at < $4))",
+        [course, laps, mine.ms, mine.at],
+        client,
+      );
       rank = (ahead?.n ?? 0) + 1;
     }
     return { bank: { credits, items: await rallyItems(input.name, client) }, best: mine?.ms ?? 0, rank };

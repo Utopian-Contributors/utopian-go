@@ -1,22 +1,26 @@
 /**
- * Rally: the page around the course. One lap from a standing start, as fast
- * as it can be driven: the countdown, the race, and between races a sheet
- * with Race, the ghost, the store and the board.
+ * Rally: the page around the courses. One, three or five laps of the
+ * Countryside, the Mountains or the Desert from a standing start, as fast as
+ * they can be driven: the countdown, the race, and between races a sheet
+ * with the course and the laps, Race, the ghost, the store and the board.
  *
- * Every coin on the course is a credit, and finishing pays more. Credits buy
- * cars and badges in the store. Signed in, they are the account's bank
+ * Every coin on the course is a credit, every lap, and finishing pays more;
+ * the longer races multiply what they pay. Credits buy cars and badges in
+ * the store. Signed in, they are the account's bank
  * (src/social/rally.ts): each race is synced as it is driven (games/live.js),
  * its lap goes on the board and its credits into the bank. Signed out, or
  * with the server out of reach as the page opens, everything lives on this
  * device (localStorage `ug.rl`): the credits, the cars bought with them, the
  * best laps. Badges are an account's, so buying one takes signing in.
  *
- * The ghost is this device's best lap, recorded twenty times a second as it
- * was driven (`ug.rl.g`) and driven again, see-through, beside the car.
+ * Each course and number of laps is its own board. The ghost is this
+ * device's best race on it, recorded as it was driven (`ug.rl.g`, and
+ * `ug.rl.g.<course>.<laps>` for the others) and driven again, see-through,
+ * beside the car.
  *
  * A touch screen gets a stick and a gas pedal; a keyboard needs neither.
  */
-import { CARS, FINISH_BONUS, carById, lapTime, priceOf } from "../../src/social/rally.ts";
+import { CARS, CHECKPOINTS, COURSES, LAP_MODES, carById, courseName, earnedBy, isCourse, isLaps, lapTime, priceOf } from "../../src/social/rally.ts";
 import { buildTrack } from "../../src/social/rallyTrack.ts";
 import { live } from "../games/live.js";
 import { keepOffline } from "../games/offline.js";
@@ -27,10 +31,12 @@ import { noZoom } from "../js/device.js";
 import { noStickyHover } from "../js/hover.js";
 import { onName, readName } from "../js/me.js";
 import { plainSwap } from "../js/plainswap.js";
-import { MAX_BOOSTS, STEP, fire, pose, race, raceMs, roadAt, speed, step } from "./car.js";
+import { MAX_BOOSTS, STEP, fire, lapOf, pose, race, raceMs, roadAt, speed, step } from "./car.js";
 import { IDENTITY, LAMPS, lookAt, mul, perspective, place, renderer } from "./gl.js";
+import { desert, gantries, peaks, tunnels } from "./lands.js";
 import * as scene from "./scene.js";
-import { DAY, NIGHT, STUDIO, TRAFFIC, country, loopLights, sky, streetLamps, trafficAt } from "./world.js";
+import { gap } from "./traffic.js";
+import { LOOKS, STUDIO, TRAFFIC, country, inTunnel, loopLights, sky, streetLamps, trafficAt } from "./world.js";
 
 /** @typedef {ReturnType<typeof race>} Race */
 
@@ -51,6 +57,7 @@ if (touch) document.body.classList.add("rl-touch");
 /* ---------- What this device keeps ---------- */
 
 const KEY = "ug.rl";
+/** The first board's ghost and board, as kept before there were courses and laps; the others' have the board's name after. */
 const GHOST_KEY = "ug.rl.g";
 const BOARD_KEY = "ug.rlb";
 
@@ -73,29 +80,59 @@ function write(key, value) {
   }
 }
 
-/** @type {{credits: number, cars: string[], car: string, times: {ms: number, at: number}[], ghost: boolean}} */
+/** @typedef {import("../../src/social/rally.ts").CourseId} CourseId */
+/** @typedef {import("../../src/social/rally.ts").Laps} Laps */
+/** @typedef {{ms: number, at: number}} Time */
+
+/** @param {any} list @returns {Time[]} */
+const times = (list) => (Array.isArray(list) ? list.filter((t) => Number.isInteger(t?.ms) && t.ms > 0).slice(0, 5) : []);
+
+/**
+ * What this device keeps: its credits and cars, the car driven, the course
+ * and laps picked, its five best times on each board (`times`, by
+ * `<course>:<laps>`; a device from before courses had only the
+ * Countryside's single laps, which are that board's), and the ghost switch.
+ * @type {{credits: number, cars: string[], car: string, course: CourseId, laps: Laps, times: Record<string, Time[]>, ghost: boolean}}
+ */
 const device = (() => {
   const raw = read(KEY, null) ?? {};
+  /** @type {Record<string, Time[]>} */
+  const kept = {};
+  if (Array.isArray(raw.times)) kept["country:1"] = times(raw.times);
+  else if (raw.times && typeof raw.times === "object") for (const [k, v] of Object.entries(raw.times)) kept[k] = times(v);
   return {
     credits: Math.max(0, Math.floor(Number(raw.credits) || 0)),
     cars: Array.isArray(raw.cars) ? raw.cars.filter((id) => carById(id)) : [],
     car: carById(raw.car) ? raw.car : CARS[0].id,
-    times: Array.isArray(raw.times) ? raw.times.filter((t) => Number.isInteger(t?.ms) && t.ms > 0).slice(0, 5) : [],
+    course: isCourse(raw.course) ? raw.course : "country",
+    laps: isLaps(raw.laps) ? raw.laps : 1,
+    times: kept,
     ghost: raw.ghost !== false,
   };
 })();
 const save = () => write(KEY, device);
 
-/** The best lap recorded, to race against. @type {{ms: number, car: string, f: number[], splits: number[]} | null} */
-let best = (() => {
-  const g = read(GHOST_KEY, null);
+/** The board picked: the course and the laps, as its key and its name. */
+const boardKey = () => `${device.course}:${device.laps}`;
+const boardName = () => `${courseName(device.course)} · ${device.laps === 1 ? "1 lap" : `${device.laps} laps`}`;
+const ghostKey = () => (boardKey() === "country:1" ? GHOST_KEY : `${GHOST_KEY}.${device.course}.${device.laps}`);
+const boardCacheKey = () => (boardKey() === "country:1" ? BOARD_KEY : `${BOARD_KEY}.${device.course}.${device.laps}`);
+/** This device's best times on the board picked. */
+const myTimes = () => (device.times[boardKey()] ??= []);
+
+/** @typedef {{ms: number, car: string, hz?: number, f: number[], splits: number[]}} Ghost */
+
+/** The best race recorded on the board picked, to race against. @returns {Ghost | null} */
+function readGhost() {
+  const g = read(ghostKey(), null);
   return g && Number.isInteger(g.ms) && Array.isArray(g.f) && Array.isArray(g.splits) ? g : null;
-})();
+}
+let best = readGhost();
 
 /** Signed in and in reach: the account's bank. @type {{credits: number, items: string[]} | null} */
 let bank = null;
-/** The board, as last read. @type {{top: {name: string, ms: number}[], best: number, at: number} | null} */
-let board = read(BOARD_KEY, null);
+/** The board picked, as last read. @type {{top: {name: string, ms: number}[], best: number, at: number} | null} */
+let board = read(boardCacheKey(), null);
 /** The account's races, synced as they are driven; null on the device's credits. @type {ReturnType<typeof live> | null} */
 let synced = null;
 
@@ -105,36 +142,99 @@ const owned = (/** @type {string} */ id) => id === CARS[0].id || device.cars.inc
 
 /* ---------- The world ---------- */
 
-const track = buildTrack();
 const gfx = renderer(canvas);
-/** The country round the course, and the lamps along it and in its villages. */
-const town = country(track);
-const trackLamps = streetLamps(track);
-const loopLit = loopLights(track);
-const allLamps = [...trackLamps.lights, ...loopLit.lights, ...town.lights];
+
+/**
+ * A course's world, built the first time it is raced and kept: the course,
+ * its road and ground, its lamps, its land (the Countryside's villages and
+ * their traffic; the Mountains' peaks; the Desert's mesas and oasis), its
+ * tunnels and highway gantries, and the coins, boosts and crates where they
+ * stand (worked out once, as the course never moves; each coin's frame is
+ * the road's under it).
+ * @param {CourseId} id
+ */
+function buildWorld(id) {
+  const track = buildTrack(id);
+  const lamps = streetLamps(track);
+  const loop = loopLights(track);
+  const holes = tunnels(track);
+  const town = id === "country" ? country(track) : null;
+  const hills = id === "mountains" ? peaks(track) : null;
+  const sand = id === "desert" ? desert(track) : null;
+  const taken = town?.taken ?? hills?.taken ?? sand?.taken;
+  const looks = LOOKS[id];
+  const r = /** @type {NonNullable<typeof gfx>} */ (gfx);
+  /** @param {import("./gl.js").Geo | null | undefined} g */
+  const mesh = (g) => (g && g.v.length ? r.mesh(g) : null);
+  return {
+    id,
+    track,
+    town,
+    looks,
+    lamps: [...lamps.lights, ...loop.lights, ...holes.lamps, ...(town?.lights ?? []), ...(sand?.lamps ?? [])],
+    meshes: {
+      road: mesh(scene.road(track)),
+      ground: mesh(scene.ground(track, taken)),
+      skyDay: mesh(sky(looks.day, looks.zenith)),
+      skyNight: mesh(sky(looks.night, looks.zenithNight)),
+      posts: mesh(lamps.posts),
+      heads: mesh(lamps.heads),
+      loop: mesh(loop.glow),
+      rock: mesh(holes.rock),
+      tunnelLights: mesh(holes.lights),
+      gantries: mesh(gantries(track)),
+      land: mesh(hills?.geo ?? sand?.geo),
+      water: mesh(sand?.water),
+      lanes: mesh(town?.ground),
+      houses: mesh(town?.houses),
+      lit: mesh(town?.lit ?? sand?.lit),
+      unlit: mesh(town?.unlit ?? sand?.unlit),
+      townPosts: mesh(town?.posts),
+      townHeads: mesh(town?.heads),
+    },
+    coinAt: track.coins.map((c) => {
+      const q = roadAt(track, c.s);
+      return { pos: along(along(q.p, q.r, c.u), q.n, c.h), t: q.t, n: q.n, r: q.r, spin: c.s * 0.1 };
+    }),
+    canAt: track.boosts.map((b) => {
+      const q = roadAt(track, b.s);
+      return { pos: along(along(q.p, q.r, b.u), q.n, 1.1), n: q.n, left: cross(q.n, q.t), t: q.t };
+    }),
+    crateAt: track.crates.map((c) => {
+      const q = roadAt(track, c.s);
+      return place(cross(q.n, q.t), q.n, q.t, along(q.p, q.r, c.u));
+    }),
+  };
+}
+
+/** @type {Map<CourseId, ReturnType<typeof buildWorld>>} */
+const worlds = new Map();
+/** The course picked; built (once) when it is. Without WebGL, only its course, for the race's rules. */
+let W = /** @type {ReturnType<typeof buildWorld>} */ (/** @type {unknown} */ (null));
+let track = buildTrack(device.course);
+
+/** Put up the course picked. @param {CourseId} id */
+function useCourse(id) {
+  if (!gfx) {
+    track = buildTrack(id);
+    return;
+  }
+  let w = worlds.get(id);
+  if (!w) worlds.set(id, (w = buildWorld(id)));
+  W = w;
+  track = w.track;
+}
 
 /**
  * Day or night: the device's dark mode, followed as it changes. By night the
  * lamps light the road, windows light up, and the cars' lights shine.
  */
 const darkMode = matchMedia("(prefers-color-scheme: dark)");
-let look = darkMode.matches ? NIGHT : DAY;
-darkMode.addEventListener?.("change", () => (look = darkMode.matches ? NIGHT : DAY));
+let night = darkMode.matches;
+darkMode.addEventListener?.("change", () => (night = darkMode.matches));
 
+/** What every course shares: the things on the road, and the cars (each car's body and wheels, made the first time it is drawn). */
 const meshes = gfx && {
-  road: gfx.mesh(scene.road(track)),
-  ground: gfx.mesh(scene.ground(track, town.taken)),
-  skyDay: gfx.mesh(sky(DAY, [0.26, 0.5, 0.86])),
-  skyNight: gfx.mesh(sky(NIGHT, [0.005, 0.01, 0.035])),
-  posts: gfx.mesh(trackLamps.posts),
-  heads: gfx.mesh(trackLamps.heads),
-  loop: gfx.mesh(loopLit.glow),
-  lanes: gfx.mesh(town.ground),
-  houses: gfx.mesh(town.houses),
-  lit: gfx.mesh(town.lit),
-  unlit: gfx.mesh(town.unlit),
-  townPosts: gfx.mesh(town.posts),
-  townHeads: gfx.mesh(town.heads),
   coin: gfx.mesh(scene.coin()),
   can: gfx.mesh(scene.boostCan()),
   crate: gfx.mesh(scene.crate()),
@@ -180,6 +280,11 @@ const SOUNDS = {
     tone(120, 0.6, "sawtooth", 360, 0.04);
   },
   pad: () => noise(0.35, 600, 2600, 0.16, 0, "bandpass", 1),
+  car: () => {
+    noise(0.16, 1200, 300, 0.32, 0, "lowpass", 1.2);
+    tone(110, 0.12, "triangle", 60, 0.08);
+  },
+  lap: () => [784, 1047].forEach((f, i) => tone(f, 0.12, "triangle", f, 0.05, i * 0.08)),
   wall: () => {
     noise(0.12, 900, 300, 0.3, 0, "lowpass", 1);
     tone(90, 0.1, "triangle", 50, 0.08);
@@ -239,7 +344,7 @@ let shown = -1;
 const jolt = tally(/** @type {HTMLElement} */ (creditsOut));
 
 function paintCredits() {
-  const live = cur && phase !== "menu" ? cur.coins + (cur.finished ? FINISH_BONUS : 0) : 0;
+  const live = cur && phase !== "menu" ? earnedBy(cur.coins, cur.finished, /** @type {Laps} */ (cur.laps)) : 0;
   const to = credits() + (counted ? 0 : live);
   if (to === shown) return;
   if (shown >= 0 && to > shown) jolt(to - shown);
@@ -252,8 +357,10 @@ function paintCredits() {
 /** "menu" between races; "count" the countdown; "race"; "done" after the line or a wreck, before the sheet. */
 let phase = /** @type {"menu" | "count" | "race" | "done"} */ ("menu");
 let paused = false;
+/** A race of the laps picked, on the course picked, on the grid. */
+const newRace = () => race(track, device.laps, TRAFFIC.length);
 /** @type {Race} */
-let cur = race(track);
+let cur = newRace();
 let countT = 0;
 let acc = 0;
 /** Whether the race's credits are in `credits()` already. */
@@ -269,7 +376,7 @@ let doneT = 0;
 function start() {
   if (!gfx) return;
   wakeAudio();
-  cur = race(track);
+  cur = newRace();
   settle();
   phase = "count";
   paused = false;
@@ -288,6 +395,8 @@ function start() {
   paintBoosts();
   // The clock and the speed back to nought on the grid, not the last race's.
   paintHud();
+  paintLap();
+  paintPickers();
   say("3", 0.95, true);
   SOUNDS.beep();
   paintCredits();
@@ -298,8 +407,12 @@ function go() {
   phase = "race";
   say("GO!", 0.8, true);
   SOUNDS.go();
-  synced?.begin(() => ({ k: cur.checkpoints, c: cur.coins, p: paused ? 1 : 0 }));
+  const race = { m: device.course, l: device.laps };
+  synced?.begin(() => ({ k: cur.checkpoints, c: cur.coins, p: paused ? 1 : 0, ...race }));
 }
+
+/** How often a ghost is recorded a second: twenty for a lap; ten for a longer race, to keep it small. */
+const recHz = () => (device.laps === 1 ? 20 : 10);
 
 /** Record where the car is, for a ghost. */
 function record() {
@@ -318,7 +431,11 @@ function events() {
       say(cur.boosts >= MAX_BOOSTS ? "Boosts full" : "Boost collected", 1.1);
     } else if (e === "fire") paintBoosts();
     else if (e === "fell") say("Off the course", 1.5);
-    else if (e === "checkpoint") {
+    else if (e === "lap") {
+      paintLap();
+      say(cur.checkpoints === CHECKPOINTS * (cur.laps - 1) ? "Final lap" : `Lap ${lapOf(cur)} of ${cur.laps}`, 1.6);
+    }
+    if (e === "checkpoint" || e === "lap") {
       const ms = raceMs(cur);
       splits.push(ms);
       const was = best?.splits[cur.checkpoints - 1];
@@ -373,15 +490,16 @@ async function finish() {
  */
 async function bankRace(r, recorded, times) {
   const ms = r.finished ? raceMs(r) : 0;
-  const earned = r.coins + (r.finished ? FINISH_BONUS : 0);
+  const earned = earnedBy(r.coins, r.finished, /** @type {Laps} */ (r.laps));
   const newBest = r.finished && (!best || ms < best.ms);
   if (r.finished) {
-    device.times.push({ ms, at: Date.now() });
-    device.times.sort((a, b) => a.ms - b.ms || a.at - b.at);
-    device.times = device.times.slice(0, 5);
+    const mine = myTimes();
+    mine.push({ ms, at: Date.now() });
+    mine.sort((a, b) => a.ms - b.ms || a.at - b.at);
+    device.times[boardKey()] = mine.slice(0, 5);
     if (newBest) {
-      best = { ms, car: device.car, f: recorded, splits: times };
-      write(GHOST_KEY, best);
+      best = { ms, car: device.car, hz: recHz(), f: recorded, splits: times };
+      write(ghostKey(), best);
     }
   }
   /** @type {string} */
@@ -393,7 +511,7 @@ async function bankRace(r, recorded, times) {
     if (result?.bank) {
       bank = result.bank;
       board = { top: result.top ?? [], best: result.best ?? 0, at: Date.now() };
-      write(BOARD_KEY, board);
+      write(boardCacheKey(), board);
       const place = r.finished && result.rank && result.rank <= 10 ? ` · #${result.rank} on the board` : "";
       line = `${head}+${fmt(result.earned)} credits${place}`;
     } else line = `${head}this race fell out of sync, so its ${fmt(earned)} credits weren’t banked`;
@@ -417,7 +535,7 @@ async function abandon() {
     $("rl-pa").hidden = true;
     pausePanel.hidden = true;
     paused = false;
-    cur = race(track);
+    cur = newRace();
     paintPanel();
     return;
   }
@@ -603,6 +721,13 @@ function paintBoosts() {
   boostBtn.dataset.n = String(cur.boosts);
   $("rl-bn").textContent = String(cur.boosts);
   boostBtn.setAttribute("aria-label", `Boost, ${cur.boosts} left`);
+}
+
+/** The lap, in a race of more than one. */
+function paintLap() {
+  const out = $("rl-ln");
+  out.hidden = cur.laps === 1;
+  out.textContent = `Lap ${lapOf(cur)}/${cur.laps}`;
 }
 
 let lastHud = "";
@@ -806,36 +931,33 @@ let sheetH = 0;
   for (const el of sheets) measure.observe(el);
 }
 
-/**
- * The coins, boosts and crates where they stand: worked out once, as the
- * course never moves. Each coin's frame is the road's under it.
- */
-const coinAt = track.coins.map((c) => {
-  const q = roadAt(track, c.s);
-  return { pos: along(along(q.p, q.r, c.u), q.n, c.h), t: q.t, n: q.n, r: q.r, spin: c.s * 0.1 };
-});
-const canAt = track.boosts.map((b) => {
-  const q = roadAt(track, b.s);
-  return { pos: along(along(q.p, q.r, b.u), q.n, 1.1), n: q.n, left: cross(q.n, q.t), t: q.t };
-});
-const crateAt = track.crates.map((c) => {
-  const q = roadAt(track, c.s);
-  return place(cross(q.n, q.t), q.n, q.t, along(q.p, q.r, c.u));
-});
-
 /** One placement, filled for each thing drawn: nothing new made a frame for the collector to sweep. */
 const M = new Float32Array(16);
 const WHITE = [1, 1, 1, 1];
 
+/** How far into a tunnel the camera is, eased, 0…1: the light dims and the lamps come up. */
+let dark = 0;
+/** The look of the frame in a tunnel, filled each frame. @type {import("./gl.js").Look} */
+const tunnelLook = /** @type {any} */ ({});
+
 /** @param {number} dt */
 function draw(dt) {
-  if (!gfx || !meshes) return;
+  if (!gfx || !meshes || !W) return;
+  const mw = W.meshes;
   const p = body(dt);
   const target = aim(dt, p);
+  const looks = W.looks;
+  const base = night ? looks.night : looks.day;
+  // In a tunnel (the camera and the car both), the day outside dims.
+  const under = (/** @type {number} */ s) => !!track.tunnel[((Math.round(s / track.ds) % track.n) + track.n) % track.n];
+  const inside = phase !== "menu" && under(p.s) && under(p.s - 9) && !cur.crashed;
+  dark += ((inside ? 1 : 0) - dark) * ease(4, dt);
+  if (dark < 0.002) dark = 0;
+  const look = inTunnel(base, dark, tunnelLook);
   // Upright screens see as much across as a wide one would.
   const aspect = width / height;
   const fovy = Math.min(1.45, Math.max(cam.fov, 2 * Math.atan(Math.tan(0.62) / aspect)));
-  const proj = perspective(fovy, aspect, 0.3, FAR);
+  const proj = perspective(fovy, aspect, 0.3, Math.max(FAR, look.far + 300));
   // Between races the sheet covers the bottom of the screen: the picture is
   // shifted up (as a shift lens does, the camera unmoved) so the car stands in
   // the middle of what is left above it, easing in as the sheet comes up.
@@ -843,57 +965,81 @@ function draw(dt) {
   lift += (cover - lift) * ease(5, dt);
   proj[9] = -lift;
   const view = lookAt(cam.eye, target, cam.up);
-  const night = look.night;
-  gfx.begin(width, height, mul(proj, view), cam.eye, look, night ? nearestLamps(p.pos) : undefined, night ? headlights(p) : undefined);
+  const lamps = look.night;
+  gfx.begin(width, height, mul(proj, view), cam.eye, look, lamps ? nearestLamps(p.pos) : undefined, lamps ? headlights(p) : undefined);
+  /** @param {any} m @param {number} [glow] @param {number[]} [flat] */
+  const draw1 = (m, glow = 0, flat) => m && gfx.draw(m, IDENTITY, WHITE, glow, flat);
   // The sky first, round the camera and behind everything.
   gfx.depth(false);
-  gfx.draw(night ? meshes.skyNight : meshes.skyDay, place([1, 0, 0], [0, 1, 0], [0, 0, 1], cam.eye, 60, M), UNLIT, 1);
+  gfx.draw(night ? mw.skyNight : mw.skyDay, place([1, 0, 0], [0, 1, 0], [0, 0, 1], cam.eye, 60, M), UNLIT, 1);
   gfx.depth(true);
-  gfx.draw(meshes.ground, IDENTITY);
-  gfx.draw(meshes.road, IDENTITY);
+  draw1(mw.ground);
+  draw1(mw.road);
+  // The land: peaks or mesas, dunes and palms; an oasis's water, a little bright.
+  draw1(mw.land);
+  draw1(mw.water, night ? 0.05 : 0.15);
+  // The tunnels, and their lights, always on; the highways' gantries.
+  draw1(mw.rock);
+  draw1(mw.tunnelLights, 1.5);
+  draw1(mw.gantries);
   // The lamps: posts lit as anything is; heads shining by night.
-  gfx.draw(meshes.posts, IDENTITY);
-  gfx.draw(meshes.heads, IDENTITY, WHITE, night ? 1.6 : 0.2);
+  draw1(mw.posts);
+  draw1(mw.heads, night ? 1.6 : 0.2);
   // The loop's studs and side strips: shining by night, reflectors by day.
-  gfx.draw(meshes.loop, IDENTITY, WHITE, night ? 1.5 : 0.1);
+  draw1(mw.loop, night ? 1.5 : 0.1);
   // The country: its roads, houses, windows (lit at night, glass by day), lamps.
-  gfx.draw(meshes.lanes, IDENTITY);
-  gfx.draw(meshes.houses, IDENTITY);
-  gfx.draw(meshes.lit, IDENTITY, WHITE, night ? 1.3 : 0, night ? undefined : GLASS);
-  gfx.draw(meshes.unlit, IDENTITY);
-  gfx.draw(meshes.townPosts, IDENTITY);
-  gfx.draw(meshes.townHeads, IDENTITY, WHITE, night ? 1.6 : 0.2);
+  draw1(mw.lanes);
+  draw1(mw.houses);
+  draw1(mw.lit, night ? 1.3 : 0, night ? undefined : GLASS);
+  draw1(mw.unlit);
+  draw1(mw.townPosts);
+  draw1(mw.townHeads, night ? 1.6 : 0.2);
   const t = performance.now() / 1000;
-  // The traffic, going about its business, lights on after dark.
-  for (const c of town.traffic) {
-    const q = trafficAt(c, t, town.y);
-    if (Math.abs(q.pos[0] - cam.eye[0]) + Math.abs(q.pos[2] - cam.eye[2]) > 900) continue;
-    const m = carMesh(TRAFFIC[c.kind].id);
-    if (m) drawCarIn(gfx, m, q.pos, q.F, [0, 1, 0], 0, WHITE, undefined, night, false);
+  // The country's traffic, going about its business, lights on after dark.
+  if (W.town) {
+    for (const c of W.town.traffic) {
+      const q = trafficAt(c, t, W.town.y);
+      if (Math.abs(q.pos[0] - cam.eye[0]) + Math.abs(q.pos[2] - cam.eye[2]) > 900) continue;
+      const m = carMesh(TRAFFIC[c.kind].id);
+      if (m) drawCarIn(gfx, m, q.pos, q.F, [0, 1, 0], 0, WHITE, undefined, night, false);
+    }
+  }
+  // The highway's traffic, between its last two steps as the car is; braking lights when it slows.
+  const a = Math.max(0, Math.min(1, acc / STEP));
+  for (const c of cur.traffic.cars) {
+    if (!c.on) continue;
+    const s = c.ps + gap(track, c.s, c.ps) * a;
+    if (Math.abs(gap(track, s, p.s)) > 600) continue;
+    const u = c.pu + (c.u - c.pu) * a;
+    const q = roadAt(track, s);
+    const turn = Math.atan2((c.u - c.pu) / STEP, Math.max(1, c.v));
+    const F = unit(along(scale(q.t, Math.cos(turn)), q.r, Math.sin(turn)));
+    const m = carMesh(TRAFFIC[c.kind % TRAFFIC.length].id);
+    if (m) drawCarIn(gfx, m, along(q.p, q.r, u), F, q.n, 0, WHITE, undefined, look.night, c.v < c.cruise - 1.5);
   }
   const ex = cam.eye[0];
   const ez = cam.eye[2];
   const near = (/** @type {number[]} */ q) => Math.abs(q[0] - ex) + Math.abs(q[2] - ez) < 500;
   // Coins spinning about the road's up; boosts bobbing; crates still.
-  for (let k = 0; k < coinAt.length; k++) {
-    const c = coinAt[k];
+  for (let k = 0; k < W.coinAt.length; k++) {
+    const c = W.coinAt[k];
     if (cur.taken[k] || !near(c.pos)) continue;
     const a = t * 3 + c.spin;
     const co = Math.cos(a);
     const si = Math.sin(a);
     const F = [c.t[0] * co + c.r[0] * si, c.t[1] * co + c.r[1] * si, c.t[2] * co + c.r[2] * si];
-    gfx.draw(meshes.coin, place(cross(c.n, F), c.n, F, c.pos, 1, M), WHITE, night ? 0.55 : 0.25);
+    gfx.draw(meshes.coin, place(cross(c.n, F), c.n, F, c.pos, 1, M), WHITE, look.night ? 0.55 : 0.25);
   }
-  for (let k = 0; k < canAt.length; k++) {
-    const b = canAt[k];
+  for (let k = 0; k < W.canAt.length; k++) {
+    const b = W.canAt[k];
     if (cur.cans[k] || !near(b.pos)) continue;
     gfx.draw(meshes.can, place(b.left, b.n, b.t, along(b.pos, b.n, Math.sin(t * 3 + k) * 0.2), 1, M), WHITE, 0.35);
   }
-  for (const m of crateAt) if (near([m[12], 0, m[14]])) gfx.draw(meshes.crate, m);
+  for (const m of W.crateAt) if (near([m[12], 0, m[14]])) gfx.draw(meshes.crate, m);
   // The car, its wheels, its flames, and its shadow on the road.
   // Its tail lights brighten as it brakes (or rolls to a stop past the line).
   const braking = (phase === "race" || phase === "done") && !cur.crashed && (input.brake > 0 || cur.finished) && speed(cur) > 0.5;
-  drawCar(device.car, p.pos, p.F, p.U, cur.steer, WHITE, undefined, braking);
+  drawCar(device.car, p.pos, p.F, p.U, cur.steer, WHITE, undefined, braking, look.night);
   if (cur.boostT > 0 && !cur.crashed) {
     const L = cross(p.U, p.F);
     // Out of the back of this car's body, wherever its tail is.
@@ -904,9 +1050,9 @@ function draw(dt) {
     }
   }
   if (cur.mode === "ground") gfx.draw(meshes.shadow, place(cross(p.rawU, p.rawF), p.rawU, p.rawF, along(p.pos, p.rawU, 0.05), 1, M), SHADE);
-  // The ghost, see-through, where the best lap was at this time.
+  // The ghost, see-through, where the best race was at this time.
   // Not on the grid, where it would sit inside the car: it fades in once the race is GHOST_IN seconds old.
-  const secs = raceMs(cur) / 1000 + Math.max(0, Math.min(1, acc / STEP)) * STEP;
+  const secs = raceMs(cur) / 1000 + a * STEP;
   const show = Math.max(0, Math.min(1, (secs - GHOST_IN) / GHOST_FADE));
   if (ghost && phase !== "menu" && show > 0) {
     const g = ghostAt(secs);
@@ -934,7 +1080,7 @@ function nearestLamps(at) {
   lampBuf.fill(0);
   /** @type {{d: number, p: number[]}[]} */
   const best = [];
-  for (const p of allLamps) {
+  for (const p of W.lamps) {
     const d = (p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2 + (p[2] - at[2]) ** 2;
     if (best.length < LAMPS) best.push({ d, p });
     else if (d < best[LAMPS - 1].d) best[LAMPS - 1] = { d, p };
@@ -956,11 +1102,11 @@ function headlights(p) {
 /**
  * @param {string} id @param {number[]} pos @param {number[]} F @param {number[]} U @param {number} steer @param {number[]} tint @param {number[]} [flat]
  */
-function drawCar(id, pos, F, U, steer, tint, flat, braking = false) {
+function drawCar(id, pos, F, U, steer, tint, flat, braking = false, lights = night) {
   if (!gfx || !meshes) return;
   const m = carMesh(id);
   if (!m) return;
-  drawCarIn(gfx, m, pos, F, U, steer, tint, flat, look.night, braking);
+  drawCarIn(gfx, m, pos, F, U, steer, tint, flat, lights, braking);
 }
 
 /**
@@ -993,7 +1139,7 @@ function ghostAt(secs) {
   if (!ghost) return null;
   const f = ghost.f;
   const count = f.length / 9;
-  const x = Math.min(count - 1, secs * 20);
+  const x = Math.min(count - 1, secs * (ghost.hz ?? 20));
   const i = Math.floor(x);
   const j = Math.min(count - 1, i + 1);
   const k = x - i;
@@ -1055,8 +1201,8 @@ function frame(now) {
         after = snap();
         if (phase === "race" && !cur.finished && !cur.crashed) {
           recAcc += STEP;
-          if (recAcc >= 0.05 - 1e-9) {
-            recAcc -= 0.05;
+          if (recAcc >= 1 / recHz() - 1e-9) {
+            recAcc -= 1 / recHz();
             record();
           }
         }
@@ -1088,16 +1234,92 @@ function frame(now) {
 function paintPanel() {
   const fastest = Math.min(best?.ms ?? Infinity, bank && board?.best ? board.best : Infinity);
   const bits = [];
-  if (Number.isFinite(fastest)) bits.push(`Best lap ${lapTime(fastest)}`);
+  if (Number.isFinite(fastest)) bits.push(`Your best ${lapTime(fastest)}`);
   if (board?.top?.[0]) bits.push(`Record ${lapTime(board.top[0].ms)} by ${board.top[0].name}`);
   $("rl-be").textContent = bits.join(" · ");
   ghostBox.checked = device.ghost;
   ghostBox.disabled = !best;
   const label = /** @type {HTMLElement} */ (ghostBox.nextElementSibling);
-  label.innerHTML = best ? `Race against your ghost <small>Your best lap, ${lapTime(best.ms)}</small>` : "Race against your ghost <small>Finish a lap to set one</small>";
+  const race = device.laps === 1 ? "lap" : "race";
+  label.innerHTML = best ? `Race against your ghost <small>Your best ${race} here, ${lapTime(best.ms)}</small>` : `Race against your ghost <small>Finish a ${race} here to set one</small>`;
+  paintPickers();
   $("rl-ky").innerHTML = touch
     ? "Stick steers, pull it back to brake · Hold the pedal for gas · The button over it boosts"
     : "<kbd>↑</kbd> gas · <kbd>↓</kbd> brake · <kbd>←</kbd><kbd>→</kbd> steer · <kbd>Space</kbd> boost · <kbd>R</kbd> restart · <kbd>Esc</kbd> pause";
+}
+
+/* ---------- The course and the laps ---------- */
+
+/**
+ * The two pickers between races: the course (built the first time it is
+ * picked) and the laps, the longer races marked with what they pay.
+ */
+function paintPickers() {
+  const courses = $("rl-cc");
+  if (!courses.children.length) {
+    courses.append(
+      ...COURSES.map((c) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("role", "radio");
+        b.dataset.id = c.id;
+        b.textContent = c.name;
+        b.addEventListener("click", () => pick(c.id, device.laps));
+        return b;
+      }),
+    );
+    $("rl-lc").append(
+      ...LAP_MODES.map((m) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("role", "radio");
+        b.dataset.id = String(m.laps);
+        b.innerHTML = `${m.laps === 1 ? "1 lap" : `${m.laps} laps`}${m.pay > 1 ? `<small>×${m.pay} credits</small>` : ""}`;
+        b.addEventListener("click", () => pick(device.course, m.laps));
+        return b;
+      }),
+    );
+  }
+  for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("#rl-cc button, #rl-lc button"))) {
+    const on = b.parentElement?.id === "rl-cc" ? b.dataset.id === device.course : Number(b.dataset.id) === device.laps;
+    b.setAttribute("aria-checked", String(on));
+    b.tabIndex = on ? 0 : -1;
+    b.disabled = phase !== "menu";
+  }
+}
+
+/** Pick a course and the laps: its world put up, its board and its ghost read. @param {CourseId} course @param {Laps} laps */
+function pick(course, laps) {
+  if (phase !== "menu" || (course === device.course && laps === device.laps)) return;
+  const moved = course !== device.course;
+  device.course = course;
+  device.laps = laps;
+  save();
+  if (moved) {
+    useCourse(course);
+    cam.orbit = 0;
+  }
+  cur = newRace();
+  settle();
+  best = readGhost();
+  board = read(boardCacheKey(), null);
+  boardLive = false;
+  $("rl-rs").textContent = "";
+  paintPanel();
+  loadBoard();
+}
+
+// Arrow keys move along a picker, as along any radio group.
+for (const id of ["rl-cc", "rl-lc"]) {
+  $(id).addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const buttons = [...$(id).querySelectorAll("button")];
+    const at = buttons.findIndex((b) => b.getAttribute("aria-checked") === "true");
+    const next = buttons[(at + (e.key === "ArrowRight" ? 1 : buttons.length - 1)) % buttons.length];
+    next.click();
+    next.focus();
+  });
 }
 
 ghostBox.addEventListener("change", () => {
@@ -1375,16 +1597,17 @@ function paintList(list, rows, me) {
 
 let boardLive = false;
 function paintBoard() {
-  paintList($("rl-my"), device.times);
-  $("rl-mn").textContent = device.times.length ? "" : "Your laps are kept on this device.";
+  $("rl-bn2").textContent = boardName();
+  paintList($("rl-my"), myTimes());
+  $("rl-mn").textContent = myTimes().length ? "" : "Your times are kept on this device.";
   const me = readName();
   paintList($("rl-all"), (board?.top ?? []).slice(0, 10), me ?? undefined);
   const note = $("rl-an");
   if (!me) {
-    note.innerHTML = `<a href="/login?next=/rally">Log in</a> to put your laps on the board.`;
+    note.innerHTML = `<a href="/login?next=/rally">Log in</a> to put your times on the board.`;
   } else if (!board) note.textContent = "The board shows once you are online.";
   else if (!boardLive) note.textContent = `As of ${new Date(board.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.`;
-  else note.textContent = board.top.length ? "Only races driven in sync count." : "No laps on the board yet.";
+  else note.textContent = board.top.length ? "Only races driven in sync count." : "No times on this board yet.";
 }
 
 /**
@@ -1393,13 +1616,15 @@ function paintBoard() {
  */
 async function loadBoard() {
   try {
-    const res = await fetch("/api/social/rally", { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" } });
+    const key = boardKey();
+    const res = await fetch(`/api/social/rally?c=${device.course}&l=${device.laps}`, { cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" } });
     // With no network the worker answers from its last copy, and says so (client/sw).
     const copy = Number(res.headers.get("ug-at"));
     const data = await res.json();
-    if (!res.ok) return;
+    // Another board was picked while this one was on its way.
+    if (!res.ok || key !== boardKey()) return;
     board = { top: Array.isArray(data.top) ? data.top : [], best: Number(data.best) || 0, at: copy || Date.now() };
-    write(BOARD_KEY, board);
+    write(boardCacheKey(), board);
     boardLive = !copy;
     if (!copy && data.signed && data.bank && phase === "menu") {
       bank = data.bank;
@@ -1442,6 +1667,10 @@ $("rl-bk").addEventListener("click", () => {
   else location.href = "/games";
 });
 
+if (gfx) {
+  useCourse(device.course);
+  settle();
+}
 noZoom();
 new ResizeObserver(resize).observe(stage);
 resize();

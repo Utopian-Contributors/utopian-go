@@ -1,13 +1,14 @@
 /**
- * Rally's course: one closed lap laid out below as a list of pieces
- * (straights, corners, hills, bumps, chicanes, a loop, ramps and jumps), and
- * built from it the same way on the server and the page: a centreline
+ * Rally's courses: each one closed lap laid out below as a list of pieces
+ * (straights, corners, hills, bumps, chicanes, a loop, ramps and jumps,
+ * tunnels, highways), and built from it the same way on the server and the
+ * page: a centreline
  * sampled every metre, each sample with the road's frame (which way is ahead,
  * up and right), and what is on the road there. The server needs only its
  * length, its checkpoints and where its coins are (the limits at the end); the
  * page (client/rally) drives and draws all of it. The rules are rally.ts.
  */
-import { CHECKPOINTS, FLAT_OUT } from "./rally";
+import { CHECKPOINTS, type CourseId, FLAT_OUT, type Laps } from "./rally";
 
 /* --------------------------------------------------------------- the layout */
 
@@ -40,6 +41,10 @@ interface Piece {
   boosts?: [number, number][];
   pads?: number[];
   start?: number;
+  /** Through a mountain (or a mesa): a tunnel over the road the whole piece. */
+  tunnel?: boolean;
+  /** A highway: three lanes, with traffic in them (client/rally/car.js) to get past. */
+  highway?: boolean;
 }
 
 const deg = Math.PI / 180;
@@ -79,11 +84,17 @@ const loop = (len: number, shift: number, more: Partial<Piece> = {}): Piece => (
   ...more,
 });
 
+/** A course: its pieces, from the start line; where they end, a smooth bend of its own (`home`) carries it back round to the line. */
+interface Layout {
+  pieces: Piece[];
+  home: Piece;
+}
+
 /**
- * The course, from the start line, counter-clockwise. Where it ends, a
+ * The Countryside, from the start line, counter-clockwise. Where it ends, a
  * smooth bend of its own (RETURN) carries it back round to the line.
  */
-const COURSE: Piece[] = [
+const COUNTRY: Piece[] = [
   straight(150, { start: 30, coins: [[60, 0, 5, 7, 1]], pads: [110] }),
   bend(170, -85, 9, { coins: [[40, -3.5, 6, 12, 1]] }),
   hills(300, 3, 5, { coins: [[30, 3, 3, 4, 1.4], [130, -3, 3, 4, 1.4], [230, 0, 3, 4, 1.4]] }),
@@ -120,10 +131,93 @@ const RETURN: Piece = {
   pads: [480, 900],
 };
 
+/**
+ * The Mountains: out of the valley through a tunnel onto the highway, three
+ * lanes of traffic between two tunnels; then up a pass by switchbacks, over
+ * the top with a jump, and down again through a chicane.
+ */
+const MOUNTAINS: Piece[] = [
+  straight(140, { start: 30, coins: [[60, 0, 5, 7, 1]], pads: [110] }),
+  bend(150, -60, 6, { coins: [[40, -3.5, 5, 12, 1]] }),
+  straight(40),
+  bend(240, -30, 0, { tunnel: true, coins: [[50, 0, 6, 16, 1]] }),
+  straight(460, { highway: true, coins: [[60, -4.3, 5, 10, 1], [220, 4.3, 5, 10, 1], [380, 0, 5, 10, 1]], boosts: [[300, -4.3]] }),
+  bend(320, -25, 3, { highway: true, coins: [[80, 4.3, 5, 10, 1], [220, -4.3, 5, 10, 1]] }),
+  straight(400, { highway: true, coins: [[100, 0, 5, 10, 1], [280, -4.3, 5, 10, 1]], boosts: [[200, 4.3]] }),
+  bend(260, -45, 0, { tunnel: true, coins: [[60, 0, 6, 16, 1]] }),
+  straight(60, { pads: [20] }),
+  bend(150, -80, 10, { coins: [[40, -3.5, 5, 12, 1]] }),
+  climb(240, 6, { coins: [[60, 3, 4, 10, 1]] }),
+  bend(140, -160, 14, { coins: [[50, -4, 5, 10, 1]] }),
+  climb(220, 6, { coins: [[80, 0, 4, 10, 1]], boosts: [[150, -3]] }),
+  bend(140, 160, 14, { coins: [[50, 4, 5, 10, 1]] }),
+  hills(220, 2, 4, { coins: [[30, 0, 3, 4, 1.4], [140, 0, 3, 4, 1.4]] }),
+  straight(40, { pads: [10] }),
+  jump(40, 30, 70, 13, 12, { coins: [[46, 0, 5, 6, 3.4]] }),
+  climb(320, -7, { coins: [[80, -3, 4, 12, 1], [200, 3, 4, 12, 1]] }),
+  // The chicane: left, right, left, a crate at each apex.
+  bend(55, -40, 0, { crates: [[30, -4.2]] }),
+  bend(80, 80, 0, { crates: [[42, 4.2]], coins: [[30, 0, 3, 6, 1]] }),
+  bend(55, -40, 0, { crates: [[25, -4.2]] }),
+  straight(60),
+  bend(170, -60, 10, { coins: [[50, -3, 5, 12, 1]] }),
+  straight(100, { pads: [50] }),
+];
+
+const MOUNTAINS_HOME: Piece = {
+  len: 0,
+  coins: [[60, 0, 5, 9, 1], [300, -3.5, 5, 14, 1]],
+  pads: [200],
+};
+
+/**
+ * The Desert: over the dunes, a jump across a dry wash, through a mesa onto
+ * the highway, out through another, and back past the oasis.
+ */
+const DESERT: Piece[] = [
+  straight(160, { start: 30, coins: [[60, 0, 5, 7, 1]], pads: [120] }),
+  hills(360, 4, 4, { coins: [[40, -3, 3, 4, 1.4], [130, 3, 3, 4, 1.4], [220, -3, 3, 4, 1.4], [310, 3, 3, 4, 1.4]] }),
+  bend(200, -70, 8, { coins: [[50, -3.5, 5, 12, 1]] }),
+  straight(40),
+  jump(36, 30, 70, 12, 12, { coins: [[42, 0, 5, 6, 3.2]] }),
+  straight(80, { boosts: [[40, 0]] }),
+  bend(180, -30, 0, { tunnel: true, coins: [[40, 0, 6, 16, 1]] }),
+  straight(500, { highway: true, coins: [[60, 4.3, 5, 10, 1], [220, -4.3, 5, 10, 1], [400, 0, 5, 10, 1]], boosts: [[320, 4.3]] }),
+  bend(360, -30, 3, { highway: true, coins: [[90, -4.3, 5, 10, 1], [240, 4.3, 5, 10, 1]] }),
+  straight(400, { highway: true, coins: [[80, 0, 5, 10, 1], [260, 4.3, 5, 10, 1]], boosts: [[180, -4.3]] }),
+  bend(200, -30, 0, { tunnel: true, coins: [[50, 0, 6, 16, 1]] }),
+  bend(180, -90, 12, { coins: [[50, -3.5, 5, 12, 1]] }),
+  hills(260, 3, 5, { coins: [[30, 3, 3, 4, 1.4], [120, -3, 3, 4, 1.4], [210, 0, 3, 4, 1.4]] }),
+  // The chicane: right, left, right, a crate at each apex.
+  bend(55, 40, 0, { crates: [[30, 4.2]] }),
+  bend(80, -80, 0, { crates: [[42, -4.2]], coins: [[30, 0, 3, 6, 1]] }),
+  bend(55, 40, 0, { crates: [[25, 4.2]] }),
+  straight(60, { pads: [30] }),
+  bend(160, -70, 10, { coins: [[50, -3, 5, 12, 1]] }),
+  jump(40, 26, 60, 14, 12, { coins: [[48, 0, 4, 5, 3.2]] }),
+  bend(200, 30, 6, { coins: [[60, 3, 5, 12, 1]] }),
+  straight(120, { pads: [60] }),
+];
+
+const DESERT_HOME: Piece = {
+  len: 0,
+  coins: [[60, 0, 5, 9, 1], [320, 3.5, 5, 14, 1]],
+  boosts: [[200, 0]],
+  pads: [420],
+};
+
+const LAYOUTS: Record<CourseId, Layout> = {
+  country: { pieces: COUNTRY, home: RETURN },
+  mountains: { pieces: MOUNTAINS, home: MOUNTAINS_HOME },
+  desert: { pieces: DESERT, home: DESERT_HOME },
+};
+
 /* ---------------------------------------------------------------- the build */
 
 /** What the course is built into: every sample's place and frame, and what is on the road. */
 export interface Track {
+  /** Which course it is. */
+  course: CourseId;
   /** Samples, one a metre; sample `i` is `i` metres from the start of the layout. */
   n: number;
   /** The lap's length in metres (n × DS). */
@@ -141,6 +235,11 @@ export interface Track {
   pad: Uint8Array;
   /** Per sample: 1 in the loop. */
   inLoop: Uint8Array;
+  /** Per sample: 1 in a tunnel; 1 on a highway. */
+  tunnel: Uint8Array;
+  highway: Uint8Array;
+  /** The highways, from `a` to `b` along the lap (b > a; neither across the line). */
+  highways: { a: number; b: number }[];
   /** Coins: `s` along the lap, `u` right of the middle, `h` over the road. */
   coins: { s: number; u: number; h: number }[];
   boosts: { s: number; u: number }[];
@@ -180,7 +279,7 @@ interface Raw {
 }
 
 /** The pieces laid end to end from the origin, heading along +z. */
-function layOut(): Raw[] {
+function layOut(COURSE: Piece[]): Raw[] {
   const out: Raw[] = [];
   let x = 0;
   let y = 0;
@@ -251,9 +350,10 @@ function layOut(): Raw[] {
   return out;
 }
 
-/** Build the course: every sample, its frame, and what is on the road there. */
-export function buildTrack(): Track {
-  const raw = layOut();
+/** Build a course: every sample, its frame, and what is on the road there. */
+export function buildTrack(course: CourseId = "country"): Track {
+  const { pieces: COURSE, home } = LAYOUTS[course];
+  const raw = layOut(COURSE);
   const n = raw.length;
   const p = new Float64Array(n * 3);
   const t = new Float64Array(n * 3);
@@ -262,8 +362,10 @@ export function buildTrack(): Track {
   const road = new Uint8Array(n);
   const pad = new Uint8Array(n);
   const inLoop = new Uint8Array(n);
+  const tunnel = new Uint8Array(n);
+  const highway = new Uint8Array(n);
   let low = Infinity;
-  const pieces = [...COURSE, RETURN];
+  const pieces = [...COURSE, home];
   const first: number[] = pieces.map(() => -1);
   raw.forEach((q, i) => {
     if (first[q.piece] < 0) first[q.piece] = i;
@@ -289,6 +391,8 @@ export function buildTrack(): Track {
     const piece = pieces[q.piece];
     road[i] = piece.gap && q.at >= piece.gap[0] && q.at < piece.gap[1] ? 0 : 1;
     inLoop[i] = piece.loop ? 1 : 0;
+    tunnel[i] = piece.tunnel ? 1 : 0;
+    highway[i] = piece.highway ? 1 : 0;
     if (!piece.loop) low = Math.min(low, q.y);
   });
   const coins: Track["coins"] = [];
@@ -303,43 +407,60 @@ export function buildTrack(): Track {
     for (const x of piece.pads ?? []) for (let d = 0; d < 8; d++) pad[(Math.round((s0 + x) / DS) + d) % n] = 1;
     if (piece.start !== undefined) start = s0 + piece.start;
   });
-  return { n, len: n * DS, ds: DS, width: WIDTH, p, t, nrm, r, road, pad, inLoop, coins, boosts, crates, start, ground: low - 1.2 };
+  const highways: Track["highways"] = [];
+  for (let i = 0; i < n; i++) {
+    if (!highway[i] || (i > 0 && highway[i - 1])) continue;
+    let j = i;
+    while (j + 1 < n && highway[j + 1]) j++;
+    highways.push({ a: i * DS, b: (j + 1) * DS });
+  }
+  return { course, n, len: n * DS, ds: DS, width: WIDTH, p, t, nrm, r, road, pad, inLoop, tunnel, highway, highways, coins, boosts, crates, start, ground: low - 1.2 };
 }
 
 /* ------------------------------------------------- what a synced race may be */
 
-/** The lap, built once for the rules below. */
-let built: Track | null = null;
-const course = () => (built ??= buildTrack());
+/** Each course, built once for the rules below. */
+const built = new Map<CourseId, Track>();
+const course = (id: CourseId) => {
+  let track = built.get(id);
+  if (!track) built.set(id, (track = buildTrack(id)));
+  return track;
+};
 
 /** How far along the lap from the start line `s` is, 0…len. */
 export function fromStart(track: Track, s: number): number {
   return (((s - track.start) % track.len) + track.len) % track.len;
 }
 
-/** The distance from the start line to checkpoint `k` (1…CHECKPOINTS); the last is the whole lap. */
+/**
+ * The distance from the start line to checkpoint `k`: CHECKPOINTS a lap,
+ * the last of each lap its line, counting on round the laps after.
+ */
 export function checkpointAt(len: number, k: number): number {
   return (len * k) / CHECKPOINTS;
 }
 
-/** Every coin on the course: the most a lap can collect. */
-export const coinCount = () => course().coins.length;
+/** Every coin on a course: the most a lap can collect. */
+export const coinCount = (id: CourseId) => course(id).coins.length;
 
 /**
- * The most coins a race can have collected with `k` checkpoints passed:
- * those before the next one (every one, past the last).
+ * The most coins a race of `laps` can have collected with `k` checkpoints
+ * passed: every lap's done, and this lap's before its next checkpoint (every
+ * one, once the race is over). The coins come back each lap.
  */
-export function coinsBefore(k: number): number {
-  const track = course();
-  if (k >= CHECKPOINTS) return track.coins.length;
-  const limit = checkpointAt(track.len, k + 1);
-  return track.coins.filter((coin) => fromStart(track, coin.s) < limit).length;
+export function coinsBefore(id: CourseId, laps: Laps, k: number): number {
+  const track = course(id);
+  const all = track.coins.length;
+  if (k >= CHECKPOINTS * laps) return all * laps;
+  const done = Math.floor(k / CHECKPOINTS);
+  const limit = checkpointAt(track.len, (k % CHECKPOINTS) + 1);
+  return all * done + track.coins.filter((coin) => fromStart(track, coin.s) < limit).length;
 }
 
 /** The least time, in milliseconds, in which `k` checkpoints can be passed from a standing start. */
-export function reachMs(k: number): number {
-  return (checkpointAt(course().len, Math.min(k, CHECKPOINTS)) / FLAT_OUT) * 1000;
+export function reachMs(id: CourseId, k: number): number {
+  return (checkpointAt(course(id).len, k) / FLAT_OUT) * 1000;
 }
 
-/** The lap's length, in metres. */
-export const lapLength = () => course().len;
+/** A course's lap, in metres. */
+export const lapLength = (id: CourseId) => course(id).len;

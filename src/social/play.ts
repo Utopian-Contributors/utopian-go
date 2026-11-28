@@ -18,11 +18,12 @@
  * - Shotgun has no board, but its credits are banked from a synced game
  *   (shotgun.ts): the wave only climbs, never sooner than its zombies could
  *   arrive, and the credits never past what the waves so far could pay.
- * - Rally's board is of lap times, and its credits are banked (rally.ts,
- *   rallyTrack.ts):
- *   the checkpoints only climb, none sooner than a car flat out could reach
- *   it, the coins never past those lying before the next checkpoint, and the
- *   lap's time is the time the server saw it take, give or take the network.
+ * - Rally's boards are of race times, one a course and a number of laps,
+ *   and its credits are banked (rally.ts, rallyTrack.ts): the course and the
+ *   laps are fixed by the first sync, the checkpoints only climb, none sooner
+ *   than a car flat out could reach it, the coins never past those lying
+ *   before the next checkpoint, and the race's time is the time the server
+ *   saw it take, give or take the network.
  *
  * Sessions live in this process's memory, a few hundred bytes each, one per
  * account, swept once they go quiet. Nothing is written per sync; the board
@@ -33,7 +34,7 @@ import { randomBytes } from "crypto";
 import { SocialError } from "./limits";
 import type { BoardGame } from "./shop";
 import { MAX_WAVE, maxEarned, reachMs } from "./shotgun";
-import { CHECKPOINTS, FINISH_BONUS, MAX_LAP_MS } from "./rally";
+import { CHECKPOINTS, type CourseId, type Laps, MAX_LAP_MS, earnedBy, isCourse, isLaps } from "./rally";
 import { coinsBefore, reachMs as rallyReachMs } from "./rallyTrack";
 import { type Dir, FASTEST, FROM_LETTER, SNAKE_MAX, type SnakeState, advance, canTurn, fresh, lay, seeded, stepMsAt } from "./snakeRules";
 
@@ -82,8 +83,10 @@ interface Session {
   /** Shotgun: the wave in play, and the kit's multiplier, taken from the bank as the game starts. */
   wave: number;
   mult: number;
-  /** Rally: the checkpoints passed (its coins are `score`). */
+  /** Rally: the checkpoints passed (its coins are `score`), the course, and the laps. */
   cp: number;
+  course: CourseId;
+  laps: Laps;
 }
 
 const sessions = new Map<string, Session>();
@@ -146,6 +149,8 @@ export function startSession(name: string, game: LiveGame, now = Date.now()): { 
     wave: 0,
     mult: 1,
     cp: 0,
+    course: "country",
+    laps: 1,
   };
   sessions.set(s.id, s);
   byName.set(name, s.id);
@@ -226,11 +231,24 @@ function boundShotgun(s: Session, wave: unknown, earned: unknown, now: number): 
   s.score = earned as number;
 }
 
-/** A Rally race as synced: checkpoints only on, none sooner than flat out, and no more coins than lie before the next. */
-function boundRally(s: Session, k: unknown, coins: unknown, now: number): void {
-  if (!Number.isSafeInteger(k) || (k as number) < s.cp || (k as number) > CHECKPOINTS) broken(s, "That is not a checkpoint.");
-  if (!Number.isSafeInteger(coins) || (coins as number) < s.score || (coins as number) > coinsBefore(k as number)) broken(s, "Those coins aren’t on the course.");
-  if (rallyReachMs(k as number) > played(s, now) + SLACK_MS) broken(s, "No car gets there that fast.");
+/**
+ * A Rally race as synced: on the course and for the laps its first sync said
+ * (`m` and `l`; the Countryside's one lap when it said neither), checkpoints
+ * only on, none sooner than flat out, and no more coins than lie before the
+ * next.
+ */
+function boundRally(s: Session, body: Record<string, unknown>, first: boolean, now: number): void {
+  if (first) {
+    const course = body.m ?? "country";
+    const laps = body.l ?? 1;
+    if (!isCourse(course) || !isLaps(laps)) broken(s, "That isn’t a race.");
+    s.course = course as CourseId;
+    s.laps = laps as Laps;
+  } else if ((body.m !== undefined && body.m !== s.course) || (body.l !== undefined && body.l !== s.laps)) broken(s, "That isn’t this race.");
+  const { k, c: coins } = body;
+  if (!Number.isSafeInteger(k) || (k as number) < s.cp || (k as number) > CHECKPOINTS * s.laps) broken(s, "That is not a checkpoint.");
+  if (!Number.isSafeInteger(coins) || (coins as number) < s.score || (coins as number) > coinsBefore(s.course, s.laps, k as number)) broken(s, "Those coins aren’t on the course.");
+  if (rallyReachMs(s.course, k as number) > played(s, now) + SLACK_MS) broken(s, "No car gets there that fast.");
   s.cp = k as number;
   s.score = coins as number;
 }
@@ -255,10 +273,12 @@ export function setMult(id: string, mult: number): void {
  * since the last sync) and on the first, `d` (the first direction); for
  * Pinball, `s` (the score); for Shotgun, `w` (the wave) and `e` (the credits
  * earned, before the multiplier); for Rally, `k` (checkpoints passed) and `c`
- * (coins collected). `p: 1` says the game is paused until the next.
+ * (coins collected), and on the first, `m` (the course) and `l` (the laps).
+ * `p: 1` says the game is paused until the next.
  */
 export function syncSession(name: string, game: LiveGame, body: Record<string, unknown>, now = Date.now()): { score: number } {
   const s = sessionOf(name, game, body.id);
+  const first = s.started == null;
   if (s.started == null) {
     s.started = now;
     if (game === "snake") {
@@ -276,7 +296,7 @@ export function syncSession(name: string, game: LiveGame, body: Record<string, u
   }
   if (game === "snake") replay(s, body.k, body.t ?? "", now);
   else if (game === "shotgun") boundShotgun(s, body.w, body.e, now);
-  else if (game === "rally") boundRally(s, body.k, body.c, now);
+  else if (game === "rally") boundRally(s, body, first, now);
   else bound(s, body.s, now);
   s.paused = body.p === 1;
   s.last = now;
@@ -312,25 +332,31 @@ export function endShotgun(name: string, body: Record<string, unknown>, now = Da
   return { earned: s.score, wave: s.wave, banked: Math.floor(s.score * s.mult) };
 }
 
-/** How far a lap's own clock may run behind the server's: the first sync's trip and the last's. */
+/** How far a race's own clock may run behind the server's: the first sync's trip and the last's. */
 export const RALLY_LAG_MS = 3000;
 
 /**
  * The end of a Rally race: the last sync, then what it earned (its coins,
- * and the bonus for finishing) and, when it finished, its time: `t`, the
- * page's own clock, which has to agree with the time the server saw the race
- * take, less the network's trips, and be no faster than flat out. The
- * session is gone after this either way.
+ * and finished, the bonus, the two multiplied for the longer races) and,
+ * when it finished, its time: `t`, the page's own clock, which has to agree
+ * with the time the server saw the race take, less the network's trips, and
+ * be no faster than flat out. The session is gone after this either way.
  */
-export function endRally(name: string, body: Record<string, unknown>, now = Date.now()): { coins: number; earned: number; ms: number | null } {
+export function endRally(
+  name: string,
+  body: Record<string, unknown>,
+  now = Date.now(),
+): { coins: number; earned: number; ms: number | null; course: CourseId; laps: Laps } {
   syncSession(name, "rally", { ...body, p: 0 }, now);
   const s = sessions.get(body.id as string)!;
   drop(s);
-  if (s.cp < CHECKPOINTS) return { coins: s.score, earned: s.score, ms: null };
+  const race = { course: s.course, laps: s.laps };
+  const all = CHECKPOINTS * s.laps;
+  if (s.cp < all) return { coins: s.score, earned: earnedBy(s.score, false, s.laps), ms: null, ...race };
   const t = body.t;
   const took = played(s, now);
-  if (!Number.isSafeInteger(t) || (t as number) < rallyReachMs(CHECKPOINTS) || (t as number) > MAX_LAP_MS || (t as number) < took - RALLY_LAG_MS || (t as number) > took + SLACK_MS) {
+  if (!Number.isSafeInteger(t) || (t as number) < rallyReachMs(s.course, all) || (t as number) > MAX_LAP_MS * s.laps || (t as number) < took - RALLY_LAG_MS || (t as number) > took + SLACK_MS) {
     throw new SocialError(409, "That time isn’t the race’s.", { broken: true });
   }
-  return { coins: s.score, earned: s.score + FINISH_BONUS, ms: t as number };
+  return { coins: s.score, earned: earnedBy(s.score, true, s.laps), ms: t as number, ...race };
 }

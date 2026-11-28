@@ -70,12 +70,30 @@ export function random(seed) {
 }
 
 /**
- * The road and everything built along it, as one mesh.
+ * How a course's road is built: its barriers' two paints and the bank under
+ * it. A highway's barriers are always concrete.
+ * @typedef {{wallA: number[], wallB: number[], bank: number[]}} RoadStyle
+ */
+const CONCRETE = rgb("#b9b8b2");
+const CONCRETE2 = rgb("#a9a8a2");
+
+/** The road's style on each course. @type {Record<string, RoadStyle>} */
+export const ROADS = {
+  country: { wallA: C.wallA, wallB: C.wallB, bank: C.bank },
+  mountains: { wallA: rgb("#e0322c"), wallB: C.wallB, bank: rgb("#77705f") },
+  desert: { wallA: rgb("#f08a24"), wallB: C.wallB, bank: rgb("#c69c62") },
+};
+
+/**
+ * The road and everything built along it, as one mesh. On a highway the
+ * middle line is two, marking three lanes, and the edges are white lines
+ * rather than kerbs.
  * @param {Track} tr
  */
 export function road(tr) {
   const g = new Geo();
   const hw = tr.width / 2;
+  const style = ROADS[tr.course] ?? ROADS.country;
   // Every two metres: as smooth as the eye needs, at half the triangles.
   for (let i = 0; i < tr.n; i += 2) {
     const j = (i + 2) % tr.n;
@@ -100,10 +118,13 @@ export function road(tr) {
         g.tri(off(q.p, q.r, 0, q.n, lift), tip, off(q.p, q.r, 3, q.n, lift), C.chevron, [q.n, q.n, q.n]);
       }
     }
-    // The dashed middle line.
-    if (!tr.pad[i] && Math.floor(s / 4) % 2 === 0) {
-      g.quad(off(a.p, a.r, -0.12, a.n, 0.02), off(a.p, a.r, 0.12, a.n, 0.02), off(b.p, b.r, 0.12, b.n, 0.02), off(b.p, b.r, -0.12, b.n, 0.02), C.line, [a.n, a.n, b.n, b.n]);
-    }
+    const highway = !!tr.highway[i];
+    /** A line along the road, `w` wide at `u`. @param {number} u @param {number} w */
+    const line = (u, w) => g.quad(off(a.p, a.r, u - w, a.n, 0.02), off(a.p, a.r, u + w, a.n, 0.02), off(b.p, b.r, u + w, b.n, 0.02), off(b.p, b.r, u - w, b.n, 0.02), C.line, [a.n, a.n, b.n, b.n]);
+    // The dashed middle line; on a highway, the lanes' dashes, longer.
+    if (highway) {
+      if (!tr.pad[i] && Math.floor(s / 6) % 2 === 0) for (const u of [-hw / 3, hw / 3]) line(u, 0.1);
+    } else if (!tr.pad[i] && Math.floor(s / 4) % 2 === 0) line(0, 0.12);
     // The chequered line, two rows deep.
     const fromStart = (((s - tr.start) % tr.len) + tr.len) % tr.len;
     if (fromStart < 4) {
@@ -113,15 +134,19 @@ export function road(tr) {
         g.quad(off(a.p, a.r, u0, a.n, 0.025), off(a.p, a.r, u0 + 1, a.n, 0.025), off(b.p, b.r, u0 + 1, b.n, 0.025), off(b.p, b.r, u0, b.n, 0.025), (c + row) % 2 ? C.black : C.white, [a.n, a.n, b.n, b.n]);
       }
     }
-    // Kerbs, red and white, just inside each edge.
-    const kerb = Math.floor(s / 4) % 2 ? C.kerbR : C.kerbW;
-    for (const side of [-1, 1]) {
-      const e0 = side * hw;
-      const e1 = side * (hw - 0.8);
-      g.quad(off(a.p, a.r, e1, a.n, 0.04), off(a.p, a.r, e0, a.n, 0.04), off(b.p, b.r, e0, b.n, 0.04), off(b.p, b.r, e1, b.n, 0.04), kerb, [a.n, a.n, b.n, b.n]);
+    // Kerbs, red and white, just inside each edge; a highway's edges, solid white lines.
+    if (highway) for (const side of [-1, 1]) line(side * (hw - 0.45), 0.12);
+    else {
+      const kerb = Math.floor(s / 4) % 2 ? C.kerbR : C.kerbW;
+      for (const side of [-1, 1]) {
+        const e0 = side * hw;
+        const e1 = side * (hw - 0.8);
+        g.quad(off(a.p, a.r, e1, a.n, 0.04), off(a.p, a.r, e0, a.n, 0.04), off(b.p, b.r, e0, b.n, 0.04), off(b.p, b.r, e1, b.n, 0.04), kerb, [a.n, a.n, b.n, b.n]);
+      }
     }
-    // The barriers: a face to the road, a top, a face outward; painted in panels.
-    const wall = Math.floor(s / 4) % 2 ? C.wallA : C.wallB;
+    // The barriers: a face to the road, a top, a face outward; painted in panels (concrete on a highway, and in a tunnel).
+    const plain = highway || tr.tunnel[i];
+    const wall = plain ? (Math.floor(s / 8) % 2 ? CONCRETE : CONCRETE2) : Math.floor(s / 4) % 2 ? style.wallA : style.wallB;
     for (const side of [-1, 1]) {
       const w0 = side * (hw + WALL_OUT);
       const w1 = side * (hw + WALL_OUT + WALL_T);
@@ -155,7 +180,7 @@ export function road(tr) {
         const db = Math.max(0, eb[1] - tr.ground);
         const fa = [ea[0] + a.r[0] * side * da * 0.5, tr.ground, ea[2] + a.r[2] * side * da * 0.5];
         const fb = [eb[0] + b.r[0] * side * db * 0.5, tr.ground, eb[2] + b.r[2] * side * db * 0.5];
-        g.quad(ea, eb, fb, fa, C.bank);
+        g.quad(ea, eb, fb, fa, style.bank);
       }
     }
     // Where the road stops (a jump's lip) or starts again (its landing): a face down to the ground.
@@ -165,7 +190,7 @@ export function road(tr) {
       const q = lip ? b : a;
       const L = off(q.p, q.r, -hw - WALL_OUT - WALL_T);
       const R = off(q.p, q.r, hw + WALL_OUT + WALL_T);
-      g.quad(L, R, [R[0], tr.ground, R[2]], [L[0], tr.ground, L[2]], C.bank);
+      g.quad(L, R, [R[0], tr.ground, R[2]], [L[0], tr.ground, L[2]], style.bank);
     }
   }
   gantry(g, tr);
@@ -199,12 +224,119 @@ function gantry(g, tr) {
 }
 
 /**
- * The ground, in big squares of two greens out to the fog, and trees and
- * rocks scattered over it clear of the road, and of anything else `taken`
- * says stands there (the villages and their roads).
+ * What grows on a course's ground, and its two colours: the Countryside's
+ * leafy trees and rocks; the Mountains' pines and boulders on darker grass;
+ * the Desert's cacti, scrub and red rocks on sand.
+ * @typedef {{a: number[], b: number[], count: number, plant: (g: Geo, x: number, y: number, z: number, rand: () => number) => void}} Biome
+ */
+
+/** @type {Record<string, Biome>} */
+export const BIOMES = {
+  country: {
+    a: C.grass,
+    b: C.grass2,
+    count: 650,
+    plant(g, x, y, z, rand) {
+      if (rand() < 0.18) {
+        const s = 1 + rand() * 2.5;
+        g.box(x, y + s * 0.35, z, s * 1.6, s * 0.9, s * 1.3, C.rock, { top: 0.6 });
+        return;
+      }
+      const h = 7 + rand() * 9;
+      const r = h * 0.28;
+      g.box(x, y + h * 0.15, z, 0.7, h * 0.3, 0.7, C.trunk);
+      cone(g, x, y + h * 0.22, z, r, h * 0.55, rand() < 0.5 ? C.leaf : C.leaf2);
+      cone(g, x, y + h * 0.5, z, r * 0.75, h * 0.5, C.leaf2);
+    },
+  },
+  mountains: {
+    a: rgb("#4f7f3c"),
+    b: rgb("#557f42"),
+    count: 900,
+    plant(g, x, y, z, rand) {
+      if (rand() < 0.22) {
+        const s = 1.5 + rand() * 4;
+        g.box(x, y + s * 0.35, z, s * 1.5, s * 0.9, s * 1.2, rgb("#85827b"), { top: 0.55 });
+        return;
+      }
+      // A pine: tall and narrow, in three tiers.
+      const h = 10 + rand() * 12;
+      const r = h * 0.2;
+      const dark = rand() < 0.5 ? rgb("#1f5530") : rgb("#26603a");
+      g.box(x, y + h * 0.08, z, 0.6, h * 0.16, 0.6, C.trunk);
+      cone(g, x, y + h * 0.12, z, r, h * 0.42, dark);
+      cone(g, x, y + h * 0.36, z, r * 0.78, h * 0.38, dark);
+      cone(g, x, y + h * 0.58, z, r * 0.52, h * 0.42, rgb("#2c6a40"));
+    },
+  },
+  desert: {
+    a: rgb("#dcc08a"),
+    b: rgb("#d6b982"),
+    count: 520,
+    plant(g, x, y, z, rand) {
+      const k = rand();
+      if (k < 0.3) {
+        // A red rock, flat-topped.
+        const s = 1.5 + rand() * 4;
+        g.box(x, y + s * 0.3, z, s * 1.7, s * 0.8, s * 1.3, rgb("#b5643e"), { top: 0.7 });
+        return;
+      }
+      if (k < 0.62) {
+        // Scrub: a low, dusty bush.
+        const s = 0.8 + rand() * 1.2;
+        cone(g, x, y, z, s * 1.2, s, rgb("#8c8c4e"));
+        return;
+      }
+      // A saguaro: a trunk and an arm or two, turned up.
+      const h = 5 + rand() * 6;
+      const green = rgb("#4d7a3a");
+      g.box(x, y + h / 2, z, 0.8, h, 0.8, green, { top: 0.8 });
+      const arms = 1 + Math.floor(rand() * 2);
+      for (let k2 = 0; k2 < arms; k2++) {
+        const side = k2 === 0 ? 1 : -1;
+        const at = h * (0.35 + rand() * 0.25);
+        const up = h * (0.2 + rand() * 0.2);
+        const dx = side * 1.1;
+        g.box(x + dx / 2, y + at, z, 1.1, 0.6, 0.6, green);
+        g.box(x + dx, y + at + up / 2, z, 0.6, up + 0.3, 0.6, green, { top: 0.8 });
+      }
+    },
+  },
+};
+
+/**
+ * Whether anything of the course lies within `r` of (x, z), seen from above.
+ * @param {Track} tr
+ */
+export function nearRoad(tr) {
+  /** @type {Map<string, number[][]>} */
+  const cells = new Map();
+  const cell = 40;
+  for (let i = 0; i < tr.n; i += 4) {
+    const key = `${Math.floor(tr.p[i * 3] / cell)},${Math.floor(tr.p[i * 3 + 2] / cell)}`;
+    let list = cells.get(key);
+    if (!list) cells.set(key, (list = []));
+    list.push([tr.p[i * 3], tr.p[i * 3 + 2]]);
+  }
+  /** @param {number} x @param {number} z @param {number} r */
+  return (x, z, r) => {
+    const cx = Math.floor(x / cell);
+    const cz = Math.floor(z / cell);
+    const reach = Math.ceil(r / cell);
+    for (let dx = -reach; dx <= reach; dx++)
+      for (let dz = -reach; dz <= reach; dz++) for (const [px, pz] of cells.get(`${cx + dx},${cz + dz}`) ?? []) if (Math.hypot(px - x, pz - z) < r) return true;
+    return false;
+  };
+}
+
+/**
+ * The ground, in big squares of two colours out to the fog, and what grows
+ * on it (the course's biome) scattered over it clear of the road, and of
+ * anything else `taken` says stands there (villages, mesas, an oasis).
  * @param {Track} tr @param {(x: number, z: number) => boolean} [taken]
  */
 export function ground(tr, taken = () => false) {
+  const biome = BIOMES[tr.course] ?? BIOMES.country;
   const g = new Geo();
   let x0 = Infinity;
   let x1 = -Infinity;
@@ -225,55 +357,29 @@ export function ground(tr, taken = () => false) {
   const bz = Math.ceil((z1 + pad) / tile);
   for (let i = ax; i < bx; i++)
     for (let k = az; k < bz; k++) {
-      const col = (i + k) % 2 ? C.grass : C.grass2;
+      const col = (i + k) % 2 ? biome.a : biome.b;
       g.quad([i * tile, y, k * tile], [i * tile, y, (k + 1) * tile], [(i + 1) * tile, y, (k + 1) * tile], [(i + 1) * tile, y, k * tile], col);
     }
   // Far beyond, one big square to the horizon.
   const F = 6000;
-  g.quad([x0 - F, y - 0.05, z0 - F], [x0 - F, y - 0.05, z1 + F], [x1 + F, y - 0.05, z1 + F], [x1 + F, y - 0.05, z0 - F], C.grass);
+  g.quad([x0 - F, y - 0.05, z0 - F], [x0 - F, y - 0.05, z1 + F], [x1 + F, y - 0.05, z1 + F], [x1 + F, y - 0.05, z0 - F], biome.a);
 
-  // Where the road is, coarsely, so nothing grows on it.
-  /** @type {Map<string, number[][]>} */
-  const cells = new Map();
-  const cell = 40;
-  for (let i = 0; i < tr.n; i += 4) {
-    const key = `${Math.floor(tr.p[i * 3] / cell)},${Math.floor(tr.p[i * 3 + 2] / cell)}`;
-    let list = cells.get(key);
-    if (!list) cells.set(key, (list = []));
-    list.push([tr.p[i * 3], tr.p[i * 3 + 2]]);
-  }
-  /** @param {number} x @param {number} z */
-  const clear = (x, z) => {
-    const cx = Math.floor(x / cell);
-    const cz = Math.floor(z / cell);
-    for (let dx = -1; dx <= 1; dx++)
-      for (let dz = -1; dz <= 1; dz++)
-        for (const [px, pz] of cells.get(`${cx + dx},${cz + dz}`) ?? []) if (Math.hypot(px - x, pz - z) < 30) return false;
-    return true;
-  };
+  // Nothing grows on the road, nor within 30 m of it (a tunnel's mountain, 60).
+  const near = nearRoad(tr);
   const rand = random(7);
   let trees = 0;
-  for (let tries = 0; tries < 6000 && trees < 650; tries++) {
+  for (let tries = 0; tries < biome.count * 10 && trees < biome.count; tries++) {
     const x = x0 - 300 + rand() * (x1 - x0 + 600);
     const z = z0 - 300 + rand() * (z1 - z0 + 600);
-    if (!clear(x, z) || taken(x, z)) continue;
+    if (near(x, z, 30) || taken(x, z)) continue;
     trees++;
-    if (rand() < 0.18) {
-      const s = 1 + rand() * 2.5;
-      g.box(x, y + s * 0.35, z, s * 1.6, s * 0.9, s * 1.3, C.rock, { top: 0.6 });
-      continue;
-    }
-    const h = 7 + rand() * 9;
-    const r = h * 0.28;
-    g.box(x, y + h * 0.15, z, 0.7, h * 0.3, 0.7, C.trunk);
-    cone(g, x, y + h * 0.22, z, r, h * 0.55, rand() < 0.5 ? C.leaf : C.leaf2);
-    cone(g, x, y + h * 0.5, z, r * 0.75, h * 0.5, C.leaf2);
+    biome.plant(g, x, y, z, rand);
   }
   return g;
 }
 
 /** A six-sided cone standing on (x, y, z). @param {Geo} g @param {number} x @param {number} y @param {number} z @param {number} r @param {number} h @param {number[]} col */
-function cone(g, x, y, z, r, h, col) {
+export function cone(g, x, y, z, r, h, col) {
   const top = [x, y + h, z];
   for (let i = 0; i < 6; i++) {
     const a0 = (i / 6) * Math.PI * 2;

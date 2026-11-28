@@ -7,12 +7,12 @@
     <title>Rally | Play Free Online | UtopianGO</title>
     <!-- What a search result and a shared link say of the page. %SITE% is the
          public origin, filled in by the build (scripts/build-client.mjs SITE). -->
-    <meta name="description" content="A 3D rally lap with hills, jumps, a loop and boosts, free in your browser. Race your ghost, collect credits for new cars and climb the leaderboard." />
+    <meta name="description" content="3D rally racing in your browser: the countryside's loop, mountain tunnels and a desert oasis, highways full of traffic, jumps and boosts. Race 1, 3 or 5 laps against your ghost, collect credits for new cars and climb the leaderboards." />
     <link rel="canonical" href="%SITE%/rally" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="UtopianGO" />
     <meta property="og:title" content="Rally" />
-    <meta property="og:description" content="A 3D rally lap with hills, jumps, a loop and boosts, free in your browser. Race your ghost, collect credits for new cars and climb the leaderboard." />
+    <meta property="og:description" content="3D rally racing in your browser: the countryside's loop, mountain tunnels and a desert oasis, highways full of traffic, jumps and boosts. Race 1, 3 or 5 laps against your ghost, collect credits for new cars and climb the leaderboards." />
     <meta property="og:url" content="%SITE%/rally" />
     <meta property="og:image" content="%SITE%/og-rally.png" />
     <meta property="og:image:width" content="1200" />
@@ -48,11 +48,11 @@
       <div class="rl-stage" id="rl-st">
         <canvas id="rl-c" aria-label="Rally course"></canvas>
 
-        <!-- In a race: the clock and the gap to the best, the speed, and the
-             two boosts that can be carried. Coins go straight onto the
-             credits in the header. -->
+        <!-- In a race: the clock, the lap (in a longer race) and the gap to
+             the best, the speed, and the two boosts that can be carried.
+             Coins go straight onto the credits in the header. -->
         <div class="rl-hud" aria-hidden="true">
-          <div class="rl-time"><output id="rl-t">0:00.00</output><span id="rl-sp" class="rl-split"></span></div>
+          <div class="rl-time"><output id="rl-t">0:00.00</output><span id="rl-ln" class="rl-lap" hidden></span><span id="rl-sp" class="rl-split"></span></div>
           <div class="rl-right">
             <span class="rl-kmh"><output id="rl-v">0</output> km/h</span>
             <span class="rl-boosts" id="rl-bo"><i></i><i></i></span>
@@ -75,11 +75,14 @@
           <svg width="48" height="48" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10l-1.6 17.2a1 1 0 0 1-1 .8H9.6a1 1 0 0 1-1-.8z" fill="currentColor" opacity=".9" /><path d="M9.5 7h5M9.3 10.5h5.4M9.1 14h5.8" stroke="rgba(0,0,0,.35)" stroke-width="1.4" stroke-linecap="round" /></svg>
         </button>
 
-        <!-- Between races, over the course: the best lap, Race, the ghost, and
-             the way to the store and the board. -->
+        <!-- Between races, over the course: the course and the laps, the best
+             time on that board, Race, the ghost, and the way to the store and
+             the board. rally/main.js fills the two pickers. -->
         <section class="rl-panel" id="rl-pn" aria-label="Rally">
           <h1 id="rl-h1">Rally</h1>
           <p class="rl-res" id="rl-rs" role="status" aria-live="polite"></p>
+          <div class="rl-pick" id="rl-cc" role="radiogroup" aria-label="Course"></div>
+          <div class="rl-pick rl-laps" id="rl-lc" role="radiogroup" aria-label="Laps"></div>
           <p class="rl-best" id="rl-be"></p>
           <button type="button" class="rl-go" id="rl-go">Race</button>
           <label class="rl-tg">
@@ -114,9 +117,9 @@
           </a>
         </section>
 
-        <!-- The board: this device's laps, and everyone's, fastest first. -->
+        <!-- The board picked: this device's times on it, and everyone's, fastest first. -->
         <section class="rl-sheet" id="rl-lb" aria-label="Leaderboard" hidden>
-          <header><h2>Leaderboard</h2><button type="button" class="rl-x" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg></button></header>
+          <header><h2>Leaderboard <small id="rl-bn2"></small></h2><button type="button" class="rl-x" data-close aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg></button></header>
           <h3>Your best</h3>
           <ol class="rl-list" id="rl-my"></ol>
           <p class="rl-note" id="rl-mn"></p>

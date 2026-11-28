@@ -6,8 +6,9 @@
  * The course itself, and the limits that hang on it, are rallyTrack.ts; this
  * file is only the rules, so the Shop can name the badges without the course.
  *
- * A race is one lap from a standing start. Every coin on the course is a
- * credit, and finishing pays FINISH_BONUS more. Signed in, the race is played
+ * A race is one, three or five laps of one of the courses from a standing
+ * start. Every coin on the course is a credit, every lap, and finishing pays
+ * FINISH_BONUS more; the longer races multiply what they pay (LAP_MODES). Signed in, the race is played
  * under a live session (play.ts), synced every couple of seconds with the
  * checkpoints passed and the coins collected, held to what the course allows:
  * no checkpoint sooner than the car could get there flat out, no more coins
@@ -78,8 +79,47 @@ export function priceOf(item: unknown): number | null {
   return null;
 }
 
-/** Finishing a lap pays this on top of its coins. */
+/**
+ * The courses, each its own board: the Countryside (the first, with the
+ * loop), the Mountains (tunnels, switchbacks, a highway between two
+ * tunnels), the Desert (dunes, mesas, an oasis, a highway through the
+ * sand). The highways have traffic to get past. rallyTrack.ts lays each out.
+ */
+export const COURSES = [
+  { id: "country", name: "Countryside" },
+  { id: "mountains", name: "Mountains" },
+  { id: "desert", name: "Desert" },
+] as const;
+export type CourseId = (typeof COURSES)[number]["id"];
+
+export const isCourse = (value: unknown): value is CourseId => COURSES.some((course) => course.id === value);
+export const courseName = (id: CourseId): string => COURSES.find((course) => course.id === id)?.name ?? id;
+
+/**
+ * A race is 1, 3 or 5 laps, each its own board. The longer races pay more:
+ * finished, their coins and the finishing bonus are multiplied by `pay`.
+ * Coins come back every lap.
+ */
+export const LAP_MODES = [
+  { laps: 1, pay: 1 },
+  { laps: 3, pay: 1.5 },
+  { laps: 5, pay: 2 },
+] as const;
+export type Laps = (typeof LAP_MODES)[number]["laps"];
+
+export const isLaps = (value: unknown): value is Laps => LAP_MODES.some((mode) => mode.laps === value);
+const payOf = (laps: Laps): number => LAP_MODES.find((mode) => mode.laps === laps)?.pay ?? 1;
+
+/** Finishing a race pays this on top of its coins, times its laps' `pay`. */
 export const FINISH_BONUS = 25;
+
+/**
+ * What a race earns: its coins, and finished, the bonus, the two times what
+ * its laps pay. A race not finished keeps its coins, at face value.
+ */
+export function earnedBy(coins: number, finished: boolean, laps: Laps): number {
+  return finished ? Math.round((coins + FINISH_BONUS) * payOf(laps)) : coins;
+}
 /** No bank grows past this; it keeps every sum a safe integer in Postgres. */
 export const MAX_CREDITS = 1_000_000_000;
 /** The checkpoints a lap is cut into; the last is the line. */
@@ -89,7 +129,7 @@ export const CHECKPOINTS = 16;
  * reached sooner than this would take, in metres a second.
  */
 export const FLAT_OUT = 90;
-/** How long a race may take and still go on the board: ten minutes. */
+/** How long a lap may take and still go on the board: ten minutes (a race, ten a lap). */
 export const MAX_LAP_MS = 10 * 60_000;
 
 /** A lap time as the board shows it: 1:04.37. */

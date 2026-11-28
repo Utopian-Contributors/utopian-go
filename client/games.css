@@ -71,7 +71,10 @@ body {
   width: 100%;
   max-width: 1520px;
   margin: 0 auto;
-  padding: max(8px, env(safe-area-inset-top)) max(16px, (100% - 928px) / 2) 8px;
+  /* 100% is the window here, not this box, so it is held to the box's own
+     cap: past a 1520px window the pads would otherwise keep growing and
+     squeeze the row inwards. */
+  padding: max(8px, env(safe-area-inset-top)) max(16px, (min(100%, 1520px) - 928px) / 2) 8px;
 }
 
 /* Opened from the home tile, the tile's flood is drawn into this bar as the

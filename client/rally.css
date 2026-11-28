@@ -254,6 +254,15 @@ body:not(.rl-on) .rl-hud {
   font-variant-numeric: tabular-nums;
 }
 
+.rl-lap {
+  font: 750 15px/1 var(--ff);
+  font-variant-numeric: tabular-nums;
+}
+
+.rl-lap[hidden] {
+  display: none;
+}
+
 .rl-split {
   font: 750 16px/1 var(--ff);
   font-variant-numeric: tabular-nums;
@@ -587,6 +596,56 @@ body.rl-on #rl-pn {
 .rl-go:active,
 .rl-btn:active {
   scale: 0.97;
+}
+
+/* The course and the laps: segmented, the one picked lit. */
+.rl-pick {
+  display: flex;
+  gap: 4px;
+  align-self: stretch;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgb(0 0 0 / 0.2);
+}
+
+.rl-pick button {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--f);
+  font: 650 14px/1.15 var(--ff);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.rl-pick button:hover {
+  color: var(--t);
+}
+
+.rl-pick button[aria-checked="true"] {
+  background: var(--btn-on);
+  color: var(--t);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+
+.rl-pick small {
+  display: block;
+  color: var(--gold);
+  font: 700 11px/1.2 var(--ff);
+}
+
+.rl-pick button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.rl-sheet h2 small {
+  color: var(--f);
+  font: 600 13px var(--ff);
 }
 
 .rl-tg {
