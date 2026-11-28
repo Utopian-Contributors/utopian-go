@@ -379,6 +379,7 @@ a.sl-go {
 .sl-prz .who img {
   width: 40px;
   height: 40px;
+  border-radius: 2px;
 }
 
 .sl-prz .who small {

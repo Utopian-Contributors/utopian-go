@@ -2340,7 +2340,7 @@ body.lb-on {
   grid-row: span 2;
   width: 40px;
   height: auto;
-  border-radius: 0;
+  border-radius: 2px;
 }
 
 .pp span {

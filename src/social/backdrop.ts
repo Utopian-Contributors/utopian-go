@@ -1,9 +1,9 @@
 /**
  * A person's colours, and the dithered gradient drawn in them.
  *
- * Pure on purpose: no Node, no DOM. The server draws it once, under a head
- * and shoulders, as the profile picture a new account starts with
- * (./avatar.ts). The browser draws the same one under a profile photo with
+ * Pure on purpose: no Node, no DOM. The profile picture a new account
+ * starts with (./avatar.ts) seeds its lines from seed(). The browser draws
+ * the gradient under a profile photo with
  * transparent parts before it is compressed, so a cut-out keeps its owner's
  * background rather than turning white (client/avatar, bundled from here).
  *
@@ -19,7 +19,7 @@ export type Rgb = [number, number, number];
  * FNV alone leaves the low bits of short, similar names alike, and the hue is
  * taken from those.
  */
-function hash(text: string): number {
+export function seed(text: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -48,7 +48,7 @@ function rgb(h: number, s: number, l: number): Rgb {
  * more, so no name comes out black, white, or a grey that reads as either.
  */
 export function palette(name: string): { from: Rgb; to: Rgb; figure: Rgb } {
-  const n = hash(name);
+  const n = seed(name);
   const hue = n % 360;
   // A second draw from the same hash nudges the shade, so neighbouring hues still differ.
   const shade = ((n >>> 9) % 100) / 100;

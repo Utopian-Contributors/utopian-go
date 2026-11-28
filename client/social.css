@@ -740,7 +740,7 @@ button:disabled { opacity: 0.55; cursor: default; }
   display: block;
   width: 40px;
   height: auto;
-  border-radius: 0;
+  border-radius: 2px;
 }
 
 .mini-link { flex: none; line-height: 0; }
@@ -1037,15 +1037,15 @@ a.back:hover { background: var(--wash2); color: var(--a); text-decoration: none;
 /*
  * The uploaded frame, at 200px across.
  *
- * Height stays automatic so a portrait stays a portrait. No radius: the
- * picture is the file, not a circle cropped out of it.
+ * Height stays automatic so a portrait stays a portrait. Only a 2px radius:
+ * the picture is the file, not a circle cropped out of it.
  */
 img.pfp {
   display: block;
   width: 200px;
   max-width: 100%;
   height: auto;
-  border-radius: 0;
+  border-radius: 2px;
 }
 
 .name {

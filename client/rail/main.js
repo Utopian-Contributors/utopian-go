@@ -23,7 +23,7 @@ const CSS = `
 .rl-who,.rl-tk{display:flex;align-items:center;gap:10px;flex:1;min-width:0;color:inherit;text-decoration:none}
 .rl-who:hover,.rl-tk:hover{color:inherit;text-decoration:none}
 .rl-who:hover b,.rl-tk:hover b{text-decoration:underline}
-.rl-who .mini{flex:none;width:36px}
+.rl-who .mini{flex:none;width:36px;border-radius:2px}
 .rl-id{min-width:0}
 .rl b{display:block;overflow:hidden;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
 .rl small{display:block;color:var(--f);font-size:12px;line-height:1.4}
