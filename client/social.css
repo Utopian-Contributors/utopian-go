@@ -2227,7 +2227,7 @@ a.back.chat-back { display: none; }
     top: 0;
     z-index: 2;
     margin: 0;
-    padding: 4px var(--gut) 8px;
+    padding: 12px var(--gut) 8px;
     background: var(--bg);
   }
 
