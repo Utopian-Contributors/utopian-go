@@ -492,3 +492,44 @@ self.addEventListener("message", (event) => {
     ),
   );
 });
+
+/**
+ * Alerts (src/apps/push.ts): a reply, a re-post, a message, a token
+ * received. The server sends a title, a line and where it leads;
+ * a tap opens that page, or brings forward a window already on it.
+ */
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data?.json() ?? {};
+  } catch {
+    data = { title: "UtopianGO", body: event.data?.text() ?? "" };
+  }
+  const url = typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/wallet";
+  event.waitUntil(
+    self.registration.showNotification(String(data.title || "UtopianGO").slice(0, 120), {
+      body: String(data.body || "").slice(0, 300),
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: data.tag || undefined,
+      data: { url },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || "/wallet", self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const same = windows.find((w) => w.url.split("#")[0] === url.split("#")[0]);
+      if (same) {
+        await same.focus();
+        if (same.url !== url && "navigate" in same) await same.navigate(url).catch(() => {});
+        return;
+      }
+      await self.clients.openWindow(url);
+    })(),
+  );
+});

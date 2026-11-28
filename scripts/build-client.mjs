@@ -563,6 +563,13 @@ const rallyOpts = {
   outfile: path.join(outDir, "rally.js"),
 };
 
+/** Settings and Notifications (client/prefs): the sheets the home page's two buttons open, fetched on the first tap. */
+const prefsOpts = {
+  ...jsOpts,
+  entryPoints: [path.join(clientDir, "prefs", "main.js")],
+  outfile: path.join(outDir, "prefs.js"),
+};
+
 /** Social's own bundle. It shares nothing with search or the wallet page. */
 const socialOpts = {
   ...jsOpts,
@@ -748,9 +755,65 @@ function verifyLoadingChrome(html) {
  * most 188 px wide is 0.017 px of precision at the very worst. The source file
  * keeps its full precision: scripts/og-image.mjs measures ink bounds off it.
  */
+/**
+ * A path's absolute commands (M L H V C Z) as relative ones, each step taken
+ * from the last point as written, so every point lands where it was: only
+ * the spelling changes. Steps are shorter numbers than positions, ".5" needs
+ * no 0 and a minus needs no space, which takes a few hundred bytes off the
+ * wordmark every page inlines. Anything else in a path is left as it is.
+ *
+ * @param {string} d
+ */
+function relativePath(d) {
+  if (/[^MLHVCZmlhvcz\d.,\s-]/.test(d) || /[a-z]/.test(d.replace(/z/g, ""))) return d;
+  const tokens = d.match(/[MLHVCZ]|-?\d*\.?\d+/gi) ?? [];
+  const cents = (n) => Math.round(Number(n) * 100);
+  const num = (c) => {
+    const s = String(c / 100);
+    return s.replace(/^(-?)0\./, "$1.");
+  };
+  const join = (nums) => nums.map(num).reduce((out, n) => (out && !n.startsWith("-") && !(n.startsWith(".") && /\.\d*$/.test(out)) ? `${out} ${n}` : out + n), "");
+  let x = 0, y = 0, sx = 0, sy = 0, cmd = "", out = "";
+  for (let i = 0; i < tokens.length; ) {
+    if (/[A-Z]/i.test(tokens[i])) cmd = tokens[i++];
+    const take = (n) => tokens.slice(i, (i += n)).map(cents);
+    if (cmd === "Z" || cmd === "z") {
+      out += "z";
+      x = sx;
+      y = sy;
+      continue;
+    }
+    if (cmd === "M") {
+      const [ax, ay] = take(2);
+      out += `m${join([ax - x, ay - y])}`;
+      x = sx = ax;
+      y = sy = ay;
+      cmd = "L";
+    } else if (cmd === "L") {
+      const [ax, ay] = take(2);
+      out += `l${join([ax - x, ay - y])}`;
+      [x, y] = [ax, ay];
+    } else if (cmd === "H") {
+      const [ax] = take(1);
+      out += `h${join([ax - x])}`;
+      x = ax;
+    } else if (cmd === "V") {
+      const [ay] = take(1);
+      out += `v${join([ay - y])}`;
+      y = ay;
+    } else if (cmd === "C") {
+      const [x1, y1, x2, y2, ax, ay] = take(6);
+      out += `c${join([x1 - x, y1 - y, x2 - x, y2 - y, ax - x, ay - y])}`;
+      [x, y] = [ax, ay];
+    } else return d;
+  }
+  return out;
+}
+
 function inlineWordmark() {
   const svg = readFileSync(path.join(clientDir, "go-wordmark.svg"), "utf8")
     .replace(/-?\d*\.\d+/g, (n) => String(Number(Number(n).toFixed(2))))
+    .replace(/ d="([^"]*)"/g, (_m, d) => ` d="${relativePath(d)}"`)
     .replace(/\s+/g, " ")
     .replace(/>\s+</g, "><")
     // Implied by the HTML parser for inline SVG; only needed in an XML document.
@@ -864,7 +927,7 @@ function buildAuthCss() {
   return prunedCss(["base.css", "auth.css", "header.css"], ["auth.js"], "auth.html");
 }
 
-async function buildHtml(css, jsHash, swapHash, connectHash, qrHash, loginHash, installHash, watchHash) {
+async function buildHtml(css, jsHash, swapHash, connectHash, qrHash, loginHash, installHash, watchHash, prefsHash) {
   let raw = readFileSync(path.join(clientDir, "index.html"), "utf8");
   verifyLoadingChrome(raw);
 
@@ -929,6 +992,7 @@ async function buildHtml(css, jsHash, swapHash, connectHash, qrHash, loginHash, 
     `data-wl="/watch.js?v=${watchHash}"`,
     "watch.js attribute",
   );
+  raw = replaceOnce(raw, /data-pf="\/prefs\.js"/, `data-pf="/prefs.js?v=${prefsHash}"`, "prefs bundle attribute");
 
   writeFileSync(path.join(outDir, "index.html"), await minifyDoc(raw));
 }
@@ -1315,6 +1379,7 @@ async function buildAssets() {
     esbuild.build(slotsOpts),
     esbuild.build(shotgunOpts),
     esbuild.build(rallyOpts),
+    esbuild.build(prefsOpts),
     buildCss("app.css", "ad.css", "chart.css"),
     buildCss("wallet.css", "chart.css"),
   ]);
@@ -1330,7 +1395,7 @@ async function buildAssets() {
   const installHash = hash("install.js");
 
   await Promise.all([
-    buildHtml(css, hash("app.js"), swapHash, connectHash, qrHash, loginHash, installHash, hash("watch.js")),
+    buildHtml(css, hash("app.js"), swapHash, connectHash, qrHash, loginHash, installHash, hash("watch.js"), hash("prefs.js")),
     buildWalletHtml(walletCss, hash("wallet.js"), connectHash, swapHash, qrHash, hash("keys.js"), loginHash, installHash, hash("rows.js")),
     buildSocialHtml(socialCss, hash),
     buildAuthHtml(authCss, hash),

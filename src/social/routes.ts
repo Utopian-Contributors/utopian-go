@@ -2,7 +2,7 @@ import { createPublicKey, randomBytes, randomInt } from "crypto";
 import express, { NextFunction, Request, Response, Router } from "express";
 import { ADS_PAY_TO, SITE_URL, TERMS_VERSION, UTCC_MINT, shopAdmins } from "../config";
 import { rateLimit } from "../lib/rateLimit";
-import { railAssets } from "../lib/tokens/store";
+import { railAssets, tokenByMint } from "../lib/tokens/store";
 import { isCheck, unchanged } from "../state";
 import { FRESH_MS, ORDER_OPEN_MS, adsPayable, openSince, orderAmounts, orderCodes, payUrl } from "./adPay";
 import { matchesAd, reloadAds, socialAdFor } from "./ads";
@@ -36,6 +36,7 @@ import {
   addChatKey,
   addReply,
   addFriend,
+  authorOf,
   adTopic,
   adsBy,
   bumpAvatar,
@@ -158,7 +159,7 @@ import {
   waitText,
 } from "./limits";
 import { solanaPubkey } from "./pay";
-import { sendFor } from "./send";
+import { mintInfo, sendFor, SOL_MINT } from "./send";
 import { BADGE_BYTES, PACKS, STATUSES, type BoardGame, badgeFor, badgesForRank, isBadgePng, isPack, isShotgunBadge, isStatus, markOf, statusFor } from "./shop";
 import { endRally, endSession, endShotgun, setMult, startSession, syncSession, unstarted } from "./play";
 import { MAX_CREDITS as RALLY_MAX, isCourse, isLaps, priceOf } from "./rally";
@@ -168,6 +169,8 @@ import { BETS, DAY_MS, GAMES_A_DAY, START, STATUS_PRICE, dayOf, isBet, isOver, l
 import { avatarFile, badgeFile, bannerFile, chatAudioFile, chatPhotoFile, postAudioFile, postPhotoFile, writeAvatar, writeBadge } from "./store";
 import { MAX_SLIPPAGE_BPS, swapFor } from "./swap";
 import { verifyAssertion, verifyRegistration } from "./webauthn";
+import { mountApps } from "../apps/routes";
+import { pushTo } from "../apps/push";
 
 /**
  * Username and password, or a passkey on its own, or the recovery phrase.
@@ -922,6 +925,16 @@ socialRouter.post(
     const { text, photos, memo } = postBody(req);
     const reply = await addReply(me.name, me.avatarRev, postId, text, Date.now(), photos, memo, calloutsIn(text));
     res.json({ reply: { ...reply, mark: markOf(me) } });
+    void authorOf(postId).then((to) => {
+      if (to && to !== me.name) {
+        void pushTo(to, "social", {
+          title: `${me.name} replied to your post`,
+          body: text ? clip(text) : memo ? "A voice memo." : "A photo.",
+          url: `/social/p/${reply.id}`,
+          tag: `reply-${reply.id}`,
+        });
+      }
+    }, () => {});
   }),
 );
 
@@ -950,6 +963,16 @@ socialRouter.post(
     const postId = typeof req.body?.post === "string" ? req.body.post : "";
     await repost(me.name, postId, Date.now());
     res.json({ ok: true });
+    void authorOf(postId).then((to) => {
+      if (to && to !== me.name) {
+        void pushTo(to, "social", {
+          title: `${me.name} re-posted your post`,
+          body: "Their friends see it in their timelines now.",
+          url: `/social/p/${postId}`,
+          tag: `repost-${postId}`,
+        });
+      }
+    }, () => {});
   }),
 );
 
@@ -1700,6 +1723,23 @@ socialRouter.post(
   }),
 );
 
+/** A line of a post as a push shows it: one line, a phone's width or so. */
+function clip(text: string, max = 140): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** "2.5 SOL", "1,000 $UTCC": an amount in a token's own units, for a push. */
+async function sentText(mint: string, amount: bigint): Promise<string> {
+  const rec = tokenByMint(mint);
+  const symbol = mint === UTCC_MINT ? "$UTCC" : mint === SOL_MINT ? "SOL" : rec?.symbol || "tokens";
+  let decimals = mint === SOL_MINT ? 9 : rec?.decimals;
+  if (decimals == null) decimals = await mintInfo(solanaPubkey(mint)!).then((i) => i.decimals, () => -1);
+  if (decimals < 0) return symbol === "tokens" ? "tokens" : symbol;
+  const whole = Number(amount) / 10 ** decimals;
+  return `${whole.toLocaleString("en-US", { maximumFractionDigits: Math.min(decimals, 6) })} ${symbol}`;
+}
+
 /**
  * Send SOL or an SPL token from the account's own wallet.
  *
@@ -1740,15 +1780,26 @@ socialRouter.post(
     const sent = await sendFor(me.address, openForServer(me.keyBox), { to, mint, amount: BigInt(amount) });
     // $UTCC to another account is a payment between people: it goes in their chat.
     // The coins have moved by now, so a chat that cannot be written to only says so.
-    if (mint === UTCC_MINT) {
+    // To another account's wallet, any token: their Wallet alerts hear of it.
+    const toName = await namesOf([req.body.to]).then((m) => [...m.values()][0], () => undefined);
+    if (mint === UTCC_MINT && toName && toName !== me.name) {
       try {
-        const [name] = (await namesOf([req.body.to])).values();
-        if (name && name !== me.name) await postPayment(me.name, name, { amount, sig: sent.signature }, Date.now());
+        await postPayment(me.name, toName, { amount, sig: sent.signature }, Date.now());
       } catch (err) {
         console.error("[social] payment message:", err);
       }
     }
     res.json(sent);
+    if (toName && toName !== me.name) {
+      void sentText(mint, BigInt(amount)).then((what) =>
+        pushTo(toName, "wallet", {
+          title: `${me.name} sent you ${what}`,
+          body: "It is in your wallet now.",
+          url: "/wallet",
+          tag: `recv-${sent.signature}`,
+        }),
+      ).catch(() => {});
+    }
   }),
 );
 
@@ -2103,6 +2154,13 @@ socialRouter.post(
       throw new SocialError(409, "A key changed. Try again.", { stale: true });
     }
     res.json({ message: sent });
+    // Sealed: the push can only say what kind of message it is, never what it says.
+    void pushTo(peer.name, "social", {
+      title: me.name,
+      body: audio ? "Sent you a voice memo." : photos.length ? "Sent you a photo." : "Sent you a message.",
+      url: `/social/c/${me.name}`,
+      tag: `chat-${me.name}`,
+    });
   }),
 );
 
@@ -2679,3 +2737,16 @@ export function sendBanner(req: Request, res: Response): void {
   res.setHeader("Cache-Control", "public, max-age=86400");
   res.type("jpeg").sendFile(file);
 }
+
+/**
+ * Alerts (src/apps): under /api/social/apps, behind the same session and
+ * origin check as the routes above. Mounted last and handed the helpers, so
+ * src/apps never imports this file back.
+ */
+mountApps(socialRouter, {
+  wrap,
+  readJson,
+  assertSameOrigin,
+  readLimit,
+  writeLimit,
+});

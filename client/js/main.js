@@ -8,6 +8,7 @@ import { mountTileZoom } from "./tilezoom.js";
 import { $, clearResults, hideSkeleton, setLoading, setStatus, showSkeleton } from "./dom.js";
 import { mountAccount, mountHomeNav } from "./acct.js";
 import { noZoom } from "./device.js";
+import { load } from "./lazy.js";
 import { noStickyHover } from "./hover.js";
 import { mountPwa } from "./pwa.js";
 import { readUrlState, writeUrl } from "./url.js";
@@ -73,6 +74,20 @@ mountHomeNav($("hm-tk"));
 mountTileZoom($("hm-tk"));
 mountWatch($("hm-wl"));
 mountNewsEdit($("hm-ns"));
+// The logo's two buttons: each opens its sheet. The bundle is asked for as a
+// finger or pointer comes down on one, so it is mostly there by the click;
+// until it is, the button says it is busy (app.css).
+for (const [id, view] of [["hm-nt", "notifications"], ["hm-st", "settings"]]) {
+  const b = $(id);
+  const get = () => load("pf", "__prefs").catch(() => null);
+  b?.addEventListener("pointerdown", get);
+  b?.addEventListener("click", async () => {
+    if (b.ariaBusy) return;
+    b.ariaBusy = "true";
+    (await get())?.open(view);
+    b.ariaBusy = null;
+  });
+}
 paintSaved();
 noZoom();
 noStickyHover();

@@ -43,7 +43,7 @@
        document: the server swaps it to "res" when the URL carries a query.
        Left to app.js it would land a round trip after first paint, and the
        whole header would jump into place in front of the reader. -->
-  <body class="home" data-fa="" data-sw="/swap.js" data-cn="/connect.js" data-qr="/qr.js" data-lg="/login.js" data-pw="/install.js" data-wl="/watch.js">
+  <body class="home" data-fa="" data-sw="/swap.js" data-cn="/connect.js" data-qr="/qr.js" data-lg="/login.js" data-pw="/install.js" data-wl="/watch.js" data-pf="/prefs.js">
     <div class="chrome" id="chrome">
       <header id="hd">
         <a class="lg" href="/" id="lg" aria-label="utopian-go home">
@@ -56,6 +56,13 @@
             decoding="async"
           />
         </a>
+        <!-- Home only: Notifications and Settings, at the logo's right end
+             with the logo still centred. Each opens its sheet (client/prefs,
+             fetched on the first tap by app.js). -->
+        <div id="hm-ic">
+          <button type="button" id="hm-nt" aria-label="Notifications"><img src="/ic-bell.svg" alt="" /></button>
+          <button type="button" id="hm-st" aria-label="Settings"><img src="/ic-settings.svg" alt="" /></button>
+        </div>
         <!-- Never used while the bundle is there — app.js preventDefaults the
              submit. They are what the field falls back to if it isn't. -->
         <form class="sf" id="f" role="search" action="/" method="get">

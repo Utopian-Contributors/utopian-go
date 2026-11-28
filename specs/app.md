@@ -543,7 +543,11 @@ on its own page is shown whole.
 #### Pages
 
 ```text
-GET /                         search home
+GET /                         search home; beside its logo, Notifications and Settings buttons,
+                              each opening an iOS sheet (client/prefs) whose options open in place:
+                              each app's alerts on this device as switches; the passkey, the
+                              recovery phrase, the wallet's address, the accounts on this device,
+                              Log Out, Terms and Privacy
 GET /?q=<query>&lang=<code>   results; tabs: Web, Images
 GET /?q=<sym>&buy=<mint>      results with the buy dialog open (wallet in-app browsers, QR hand-off)
 GET /search?q=                302 → /?q=
@@ -564,7 +568,8 @@ GET /icon/<mint>              token thumbnail, image/webp, 64 px
 GET /social                   timeline
 GET /social/saved             the timeline with Saved on (Saved was a page before it was a filter)
 GET /social/friends           friends, and search for people
-GET /social/notifications     replies to your posts and re-posts of them: New, then Earlier
+GET /social/notifications     replies to your posts and re-posts of them: New, then Earlier, under
+                              a switch for Social's alerts on this device
 GET /social/u/<name>          profile: card left, posts right (stacked on phones)
 GET /social/edit              edit profile: photo, bio, location, passkey, recovery phrase
 GET /social/p/<id>            one post: the thread above it, the post whole, its reply box, its replies
@@ -1444,7 +1449,9 @@ ever executed or parsed as markup in the browser.
 ## Out of Scope
 
 - Group chats, voice, and video.
-- Notifications outside the page (push, email).
+- Notifications by email. Web Push alerts are in scope: each device turns them on app by app
+  (Social: replies, re-posts and messages; Wallet: a token sent from another account), and
+  the device shows one at once saying they are on.
 - Moderation tooling beyond the rate limits and the per-account lock.
 - Custom themes, dark-mode toggles, and user-chosen accent colours. The system decides.
 - Native apps. The web app is the app, including inside wallet in-app browsers.

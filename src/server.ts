@@ -1123,6 +1123,12 @@ const server = app.listen(PORT, () => {
       if (!process.env[key]) console.error(`[social] ${key} is not set: no account can sign up or log in by password until it is.`);
     }
   }
+  // Alerts (src/apps/push.ts): without the pair, no push goes out.
+  if (process.env.NODE_ENV === "production") {
+    for (const key of ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"]) {
+      if (!process.env[key]) console.error(`[apps] ${key} is not set: alerts refuse to send until it is.`);
+    }
+  }
   const sides = [
     JUP_FEE_ACCOUNT_SOL && "SOL",
     JUP_FEE_ACCOUNT_USDC && "USDC",

@@ -170,6 +170,8 @@ body.home {
  * centre.
  */
 body.home #hd {
+  /* The logo's height: under 528px wide, so it clears the buttons beside it (#hm-ic). */
+  --lgh: 108px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -183,21 +185,63 @@ body.home #hd {
 }
 
 /*
- * Twice the height it was, because on this page the mark is the page.
+ * On this page the mark is the page: large, centred over the field.
  *
- * At 144px the viewBox draws 528px wide, which lands just inside the 584px
- * #hd caps the column at — so the mark and the search field under it read as
- * one stack of about the same width rather than a small logo above a wide box.
- * That is the ceiling on this number: past ~159px the mark would start being
- * squeezed by max-width, and `object-fit: contain` would letterbox it inside
- * its anchor.
- *
- * Desktop only. The phone rule further down keeps its 56px; 528px has nowhere
- * to go on a 390px screen.
+ * At 108px (--lgh on #hd) the viewBox draws 396px wide, centred in the 584px
+ * column, which leaves the Notifications and Settings buttons (#hm-ic) their
+ * 80px at its right end with room between. A phone sizes it from the screen's
+ * width for the same reason, further down.
  */
 body.home .lg-mark {
-  height: 144px;
+  height: var(--lgh);
   width: auto;
+}
+
+/*
+ * Notifications and Settings: two round buttons at the right end of the
+ * logo's row, centred on it. Their row takes no height, and its negative
+ * margin gives back #hd's gap, so the logo and the field keep exactly the
+ * places they had; the logo is sized (--lgh) to clear the buttons.
+ */
+#hm-ic {
+  display: none;
+}
+
+body.home #hm-ic {
+  display: flex;
+  align-self: stretch;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 0;
+  margin-top: -28px;
+}
+
+body.home #hm-ic button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wash);
+  translate: 0 calc(-19px - var(--lgh) / 2);
+  cursor: pointer;
+}
+
+body.home #hm-ic button:hover {
+  background: var(--wash2);
+}
+
+/* Its sheet's bundle on the way (js/main.js). */
+body.home #hm-ic [aria-busy] {
+  opacity: 0.5;
+}
+
+body.home #hm-ic img {
+  width: 24px;
+  height: 24px;
 }
 
 body.home .sf {
@@ -2147,8 +2191,9 @@ body.lb-on {
     min-height: 0;
   }
 
-  body.home .lg-mark {
-    height: 56px;
+  /* As tall as it can be and still clear the buttons on a narrow phone. */
+  body.home #hd {
+    --lgh: min(52px, (100vw - 210px) / 3.67);
   }
 
   #mn {

@@ -472,6 +472,14 @@ CREATE TABLE IF NOT EXISTS rally_banks (
 );
 `;
 
+/**
+ * A query for src/apps, which keeps its own tables (src/apps/schema.ts) in
+ * this same database and pool.
+ */
+export async function sql<T>(text: string, params: unknown[] = []): Promise<T[]> {
+  return (await db().query(text, params)).rows as T[];
+}
+
 let ready: Promise<void> | null = null;
 
 /**
@@ -1163,6 +1171,11 @@ function insertReply(
       photos: sizes.length, audio: memo?.ms ?? 0, wave: memo?.wave ?? "", coins, sizes,
     };
   });
+}
+
+/** Who wrote a post: whom a reply to it or a re-post of it is news to. */
+export async function authorOf(postId: string): Promise<string | null> {
+  return (await one<{ by_name: string }>("SELECT by_name FROM posts WHERE id = $1", [postId]))?.by_name ?? null;
 }
 
 /** Save or unsave. Returns whether the post is saved afterwards. No notification. */

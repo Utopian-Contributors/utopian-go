@@ -1,0 +1,386 @@
+/*
+ * Settings and Notifications (client/prefs), as iOS's Settings draws itself,
+ * inside the site's iOS sheet (js/sheet.js): the grouped background, inset
+ * rounded sections, rows at their true point sizes with hairlines that start
+ * at the text, a coloured tile leading each row, chevrons, the system switch.
+ *
+ * iOS's own colours, not the page's, as the account sheet does it
+ * (js/accounts.js). Light: systemGroupedBackground and its cells; dark: the
+ * elevated pair a sheet sits in.
+ */
+.pfs {
+  --pf-bg: #f2f2f7;
+  --pf-cell: #fff;
+  --pf-press: #d1d1d6;
+  --pf-hair: rgba(60, 60, 67, 0.29);
+  --pf-ink: #000;
+  --pf-sub: rgba(60, 60, 67, 0.6);
+  --pf-ter: rgba(60, 60, 67, 0.3);
+  --pf-fill: rgba(118, 118, 128, 0.12);
+  --pf-tint: #007aff;
+  --pf-red: #ff3b30;
+  color: var(--pf-ink);
+  font: 400 17px/22px -apple-system, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: -0.43px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.pfs.ios-sh {
+  width: min(460px, calc(100% - 32px));
+  background: var(--pf-bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  .pfs {
+    --pf-bg: #1c1c1e;
+    --pf-cell: #2c2c2e;
+    --pf-press: #3a3a3c;
+    --pf-hair: rgba(84, 84, 88, 0.65);
+    --pf-ink: #fff;
+    --pf-sub: rgba(235, 235, 245, 0.6);
+    --pf-ter: rgba(235, 235, 245, 0.3);
+    --pf-fill: rgba(118, 118, 128, 0.24);
+    --pf-tint: #0a84ff;
+    --pf-red: #ff453a;
+  }
+}
+
+.pfs .ios-tt {
+  color: var(--pf-ink);
+}
+
+.pfs .ios-x {
+  background: var(--pf-fill);
+  color: var(--pf-sub);
+}
+
+.pfs .ios-ld button {
+  color: var(--pf-tint);
+}
+
+.pfs .ios-bd {
+  padding-top: 8px;
+}
+
+.pfs a {
+  color: var(--pf-tint);
+  text-decoration: none;
+}
+
+/* A step, as it comes in: from the right going forward, from the left going back. */
+.pf-v {
+  animation: pf-in 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.pf-v.pf-back {
+  animation-name: pf-out;
+}
+
+@keyframes pf-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@keyframes pf-out {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-v {
+    animation: none;
+  }
+}
+
+/* A section: its header above, the inset group, its footer below. */
+.pf-v > * + * {
+  margin-top: 30px;
+}
+
+.pf-hd {
+  margin: 0;
+  padding: 0 16px 7px;
+  color: var(--pf-sub);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  letter-spacing: -0.08px;
+  text-transform: uppercase;
+}
+
+.pf-ft {
+  margin: 0;
+  padding: 7px 16px 0;
+  color: var(--pf-sub);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.08px;
+}
+
+.pf-ft.pf-bad {
+  color: var(--pf-red);
+}
+
+.pf-gp {
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--pf-cell);
+}
+
+/* —— A row —— */
+
+.pf-r {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  margin: 0;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-decoration: none;
+  transition: background-color 0.25s;
+}
+
+a.pf-r,
+button.pf-r {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a.pf-r:active,
+button.pf-r:active:not(:disabled) {
+  background: var(--pf-press);
+  transition: none;
+}
+
+a.pf-r:hover,
+button.pf-r:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pf-press) 45%, var(--pf-cell));
+}
+
+button.pf-r:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* The hairline between rows, from the text to the cell's end. */
+.pf-r + .pf-r::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: var(--pf-in, 16px);
+  height: 0.5px;
+  background: var(--pf-hair);
+}
+
+.pf-gp:has(.pf-ic) {
+  --pf-in: 60px;
+}
+
+/* The coloured tile leading a row, its mark in its own colours. */
+.pf-ic {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: linear-gradient(160deg, var(--hi, #8e8e93), var(--lo, #636366));
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.08);
+}
+
+.pf-ic img {
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25));
+}
+
+.pf-tx {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pf-tt {
+  overflow-wrap: anywhere;
+}
+
+.pf-st {
+  color: var(--pf-sub);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.08px;
+}
+
+/* What a row is set to, at its trailing end, before the chevron. */
+.pf-val {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--pf-sub);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pf-mono {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+/* A row that opens a step has iOS's chevron. */
+.pf-go::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 14px;
+  margin-left: -6px;
+  background: var(--pf-ter);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 14'%3E%3Cpath d='m1.5 1.5 5 5.5-5 5.5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 14'%3E%3Cpath d='m1.5 1.5 5 5.5-5 5.5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* A plain action, in the tint or in red, centred in its group. */
+.pf-act {
+  justify-content: center;
+  color: var(--pf-tint);
+  text-align: center;
+}
+
+.pf-red {
+  color: var(--pf-red);
+}
+
+/* The account, at the top: its photo large, as Settings leads with yours. */
+.pf-me {
+  gap: 14px;
+  min-height: 76px;
+}
+
+.pf-av {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--pf-fill);
+  object-fit: cover;
+}
+
+.pf-av-i {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #a5abb8, #858994);
+  color: #fff;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.pf-me .pf-tt {
+  font-size: 20px;
+  line-height: 25px;
+  font-weight: 600;
+  letter-spacing: 0.38px;
+}
+
+/* A warning on a row, as Settings marks a pending update. */
+.pf-badge {
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 11px;
+  background: var(--pf-red);
+  color: #fff;
+  font-size: 15px;
+  line-height: 22px;
+  text-align: center;
+  letter-spacing: 0;
+}
+
+/* Words in a cell: a step's explanation. */
+.pf-note {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.23px;
+}
+
+/* A password, typed into its own cell. */
+.pf-in {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+/* The recovery phrase: twelve numbered words, two columns. */
+.pf-words {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 14px 16px;
+  list-style: none;
+  counter-reset: pf-w;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 16px;
+  letter-spacing: 0;
+  user-select: all;
+}
+
+.pf-words li {
+  counter-increment: pf-w;
+}
+
+.pf-words li::before {
+  content: counter(pf-w) ".";
+  display: inline-block;
+  width: 2.2em;
+  color: var(--pf-sub);
+}
+
+/* Before the account is known: the rows' shapes, softly breathing. */
+.pf-sk {
+  height: 76px;
+  animation: pf-breathe 1.4s ease-in-out infinite alternate;
+}
+
+.pf-sk + .pf-sk {
+  height: 104px;
+}
+
+@keyframes pf-breathe {
+  to {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-sk {
+    animation: none;
+  }
+}

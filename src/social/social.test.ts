@@ -53,6 +53,7 @@ import { stateTags } from "../state";
 import { authPath, frameSocial, homeNav, nextPath, renderAuth, socialFrame } from "../pages";
 import type { Activity, PriceSeries, TokenKind, TokenQuote, TokenRecord } from "../types";
 import { WORDLIST } from "./wordlist";
+import { appsOn, subscribe, unsubscribe } from "../apps/push";
 
 const dir = mkdtempSync(path.join(tmpdir(), "social-"));
 process.env.SOCIAL_DIR = dir;
@@ -2166,6 +2167,40 @@ test("a reply is a post on the timeline, under what it answers and the thread's 
     assert.equal(longPost.json.post.text.length, MAX_POST);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  }
+});
+
+test("alerts are on app by app for each device, and the last one off forgets it", async () => {
+  await useTestDatabase();
+  await ensureSchema();
+  await resetSocial();
+  const rows = new Client({ connectionString: process.env.DATABASE_URL });
+  await rows.connect();
+  try {
+    for (const name of ["ann", "bob"]) {
+      await rows.query(
+        "INSERT INTO users (name, uid, pass_salt, pass_hash, phrase_salt, phrase_iv, phrase_tag, phrase_ct, address, created) VALUES ($1, $2, '', '', '', '', '', '', $3, 0)",
+        [name, `u-${name}`, `addr-${name}`],
+      );
+    }
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/one", p256dh: "k".repeat(87), auth: "a".repeat(22) };
+    assert.deepEqual(await subscribe("ann", sub, ["social"]), ["social"]);
+    assert.deepEqual(await subscribe("ann", sub, ["wallet"]), ["social", "wallet"]);
+    assert.deepEqual(await subscribe("ann", sub, ["wallet"]), ["social", "wallet"], "twice on is once");
+    assert.deepEqual(await appsOn("ann", sub.endpoint), ["social", "wallet"]);
+    assert.deepEqual(await appsOn("bob", sub.endpoint), [], "another account sees nothing of it");
+
+    assert.deepEqual(await unsubscribe("ann", sub.endpoint, "social"), ["wallet"]);
+    assert.deepEqual(await unsubscribe("ann", sub.endpoint, "wallet"), []);
+    const left = await rows.query("SELECT count(*)::int AS n FROM push_subs WHERE endpoint = $1", [sub.endpoint]);
+    assert.equal(left.rows[0].n, 0, "nothing on, nothing kept");
+
+    // The browser switched to another account: it starts again with only what that one turned on.
+    await subscribe("ann", sub, ["wallet"]);
+    assert.deepEqual(await subscribe("bob", sub, ["social"]), ["social"]);
+    assert.deepEqual(await appsOn("ann", sub.endpoint), []);
+  } finally {
+    await rows.end();
   }
 });
 
