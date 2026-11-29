@@ -26,8 +26,14 @@
 }
 
 .pfs.ios-sh {
-  width: min(460px, calc(100% - 32px));
   background: var(--pf-bg);
+}
+
+/* Wider than the card, only where it is a card: a phone keeps the sheet's own edge-to-edge width. */
+@media (min-width: 621px) {
+  .pfs.ios-sh {
+    width: min(460px, calc(100% - 32px));
+  }
 }
 
 @media (prefers-color-scheme: dark) {

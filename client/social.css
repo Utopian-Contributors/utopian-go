@@ -1370,6 +1370,9 @@ body.soc .pn {
   body.soc .friends > *,
   body.soc .sec > * { margin-inline: var(--gut); }
 
+  /* An empty list's note keeps its own centring. */
+  body.soc #m > .nil { margin-inline: auto; }
+
   body.soc #m > .composer,
   body.soc #m > .flt,
   body.soc #m > .feed,
