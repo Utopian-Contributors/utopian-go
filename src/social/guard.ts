@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
-import { readSession } from "./auth";
+import { shopAdmins } from "../config";
+import { readHeld, readSession } from "./auth";
 import { getUser, User } from "./db";
 import { SocialError } from "./limits";
 
@@ -80,7 +81,27 @@ export async function sessionAccount(req: Request): Promise<User | null> {
   const user = session ? await getUser(session.name) : null;
   // A cookie from before the last recovery or logout names a real account but
   // no longer speaks for it.
-  return user && user.epoch === session?.epoch ? user : null;
+  if (!user || user.epoch !== session?.epoch) return null;
+  // An automated account has no password or passkey of its own: it speaks
+  // only while an admin is signed in beside it in this browser.
+  if (user.automated && !(await adminBeside(req))) return null;
+  return user;
+}
+
+/**
+ * An admin (SHOP_ADMINS) held in this browser beside the active account
+ * (auth.ts readHeld), whose session still speaks for them and whose account
+ * has its passkey: the identity an automated account is run under
+ * (src/apps/routes.ts /apps/cow/profile/manage).
+ */
+export async function adminBeside(req: Request): Promise<boolean> {
+  const admins = shopAdmins();
+  for (const h of readHeld(req)) {
+    if (!admins.has(h.name)) continue;
+    const admin = await getUser(h.name);
+    if (admin && admin.epoch === h.epoch && admin.passkey) return true;
+  }
+  return false;
 }
 
 /** Runs first. Later handlers read the account; they do not trust the client. */
@@ -112,7 +133,8 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     res.status(401).json({ error: "Log in first." });
     return;
   }
-  if (!account.passkey && !PASSKEY_SETUP.has(req.path)) {
+  // An automated account is authenticated by the admin beside it (sessionAccount), never a passkey of its own.
+  if (!account.passkey && !account.automated && !PASSKEY_SETUP.has(req.path)) {
     res.status(403).json({ error: "Add a passkey to use this account.", stepUp: true, passkey: false, passkeySetup: true });
     return;
   }

@@ -51,7 +51,7 @@ export function account() {
         // Only a real answer corrects the header; a failed request says nothing about the session.
         if (data) writeName(data.me?.name);
         const me = data?.me ?? null;
-        if (me && me.passkey === false) {
+        if (me && me.passkey === false && !me.automated) {
           load("lg", "__login").then((login) => login.setupPasskey(me.name, null, () => location.reload()), () => {});
         }
         return me;

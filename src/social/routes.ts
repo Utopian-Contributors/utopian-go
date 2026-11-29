@@ -116,7 +116,7 @@ import {
   updateProfile,
   userByPasskey
 } from "./db";
-import { currentUser, guardJson, loadAccount, requireAuth, requireUser } from "./guard";
+import { adminBeside, currentUser, guardJson, loadAccount, requireAuth, requireUser } from "./guard";
 import { jpegSize } from "./jpeg";
 import { generateMnemonic, normalizeMnemonic, solanaAddress } from "./keys";
 import {
@@ -267,6 +267,7 @@ function b64(input: unknown): Buffer | null {
 }
 
 export interface PublicMe {
+  automated?: true;
   name: string;
   address: string;
   bio: string;
@@ -295,6 +296,8 @@ async function publicMe(user: User | null): Promise<PublicMe | null> {
     loc: user.loc,
     avatarRev: user.avatarRev,
     passkey: user.passkey ? { id: user.passkey.id } : false,
+    // Run by an admin signed in beside it (guard.ts sessionAccount): it never adds a passkey of its own.
+    ...(user.automated ? { automated: true } : {}),
     nextPost: user.lastPost ? user.lastPost + POST_EVERY_MS : 0,
     wait: postWait(user.lastPost, Date.now()),
     ...(await countUnseen(user.name)),
@@ -2026,11 +2029,7 @@ socialRouter.get(
   }),
 );
 
-/** Whether an admin, still signed in (their epoch current), is held in this browser beside the active account. */
-async function adminBeside(req: Request): Promise<boolean> {
-  const admins = shopAdmins();
-  return (await liveHeld(req)).live.some(({ user }) => admins.has(user.name));
-}
+
 
 socialRouter.post(
   "/ck/options",
