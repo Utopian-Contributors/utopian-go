@@ -53,12 +53,16 @@ document.head.append(
       ".se:empty{animation:skl 1.6s ease-in-out infinite;background:var(--ch)}" +
       "img.wear{width:1em;height:1em;margin-left:.25em;vertical-align:-.12em}" +
       ".stp{position:absolute;bottom:8px;left:50%;translate:-50%;display:flex;gap:4px;align-items:center;padding:2px 9px 2px 4px;border-radius:99px;background:var(--pn);color:var(--t);font:600 12px/18px var(--ff);white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.25)}" +
-      // Phones: the profile card's bars centre as the card does, not the posts under it. A bar
-      // atop #m keeps off the panel's top as the real bars do (edit/main.js, shop/main.js). A
-      // section's bars take its gutter as padding: a margin on a 100% bar ran off the right.
+      // Phones: #m has no pad above (social.css), so a page keeps off the panel's top here, its
+      // outline and its real self alike, so nothing moves when it lands. Not the timeline's
+      // filters (their own row), a profile (its card is above), Messenger's open chat or a new
+      // post (their own heads); Messenger's list takes the same pad in its box.
+      // The profile card's bars centre as the card does, not the posts under it. A section's
+      // bars take its gutter as padding: a margin on a 100% bar ran off the right.
       // Messenger's rows inset 8px, as a.crow does; #sd has no --gut to give them.
-      "@media (max-width:900px){body.profile #sd .skl i{margin-inline:auto}" +
-      "body.soc #m>.detail-bar.skl{margin-top:12px}" +
+      "@media (max-width:900px){body.soc:not(.profile,.chat,.newpost) #m:not(:has(>.flt)){padding-top:12px}" +
+      "body.soc.chat .pn{padding-top:12px}" +
+      "body.profile #sd .skl i{margin-inline:auto}" +
       "body.soc .sec.skl{padding-inline:var(--gut)}body.soc .sec.skl>i{margin-inline:0}}" +
       "body.soc .chats .friend{padding-inline:8px}" +
       "@media (prefers-reduced-motion:reduce){.skl,.fi,.se:empty,#bal,#badge,#mbadge{animation:none}img.fd{transition:none}}",
@@ -75,8 +79,9 @@ const skPost = () =>
   skl("post", el("div", { class: "post-row" }, bar("40px", 40), el("div", { class: "post-main" }, bar("30%", 14, 3), bar("92%", 13, 14), bar("60%", 13, 8), bar("132px", 24, 24))));
 /** A person's row, as Friends, Notifications and Messenger list them. */
 const skRow = () => el("div", { class: "friend" }, bar("40px", 40), el("div", { class: "friend-main" }, bar("35%", 14, 4), bar("70%", 12, 10)));
-/** `n` rows in a list's own box, so they keep its gutters. A friends list holds its rows in a group (.abc), as the real one does. */
-const skRows = (n, cls = "friends") => skl(cls, ...(cls === "friends" ? [el("div", { class: "abc" }, ...many(n, skRow))] : many(n, skRow)));
+/** `n` rows in a list's own box, so they keep its gutters. A friends list holds its rows in a group (.abc) under its heading, as the real one does. */
+const skRows = (n, cls = "friends") =>
+  skl(cls, ...(cls === "friends" ? [el("div", { class: "abc" }, el("div", { class: "abc-h" }, bar("48px", 17)), ...many(n, skRow))] : many(n, skRow)));
 /** Find a person, as Friends and Messenger have it above their lists. */
 const skFind = () => skl("find", bar("100%", 41, 4));
 /** A page's bar: Back, at its size (a.back). */
@@ -87,9 +92,11 @@ const skDetail = () => [skBar(), skPost()];
 /** What a page shows while it loads, in #m. The timeline draws its own (frameTimeline). */
 function skeleton(page) {
   if (page === "profile") return many(3, skPost);
-  if (page === "friends") return [skFind(), skRows(4)];
-  if (page === "notifications") return [skRows(5)];
-  if (page === "shop") return [skBar(), skl("", bar("100%", 64, 10), bar("100%", 150, 14), bar("100%", 150, 14))];
+  // The error line under Find keeps its room while empty (client/friends), so the outline keeps it too.
+  if (page === "friends") return [skFind(), el("p", { class: "err" }), skRows(4)];
+  // The card that turns this device's notifications on (client/notes alertsRow), then the list.
+  if (page === "notifications") return [skl("", bar("100%", 84), bar("100%", 0, 16)), skRows(5)];
+  if (page === "shop") return [skBar(), skl("", bar("100%", 64, 14), bar("100%", 150, 14), bar("100%", 150, 14))];
   if (page === "edit")
     return [
       skBar(),
@@ -188,8 +195,8 @@ function applyMe(next) {
   // then; Back draws it afresh instead.
   if ((next?.name || "") !== (me?.name || "") && !pv.hidden) main.replaceChildren();
   me = next;
-  // Every account has a passkey; one without is held to adding it (client/js/login.js).
-  if (me && me.passkey === false) {
+  // Every account has a passkey; one without is held to adding it (client/js/login.js). An automated one runs under its admin's.
+  if (me && me.passkey === false && !me.automated) {
     const name = me.name;
     load("lg", "__login").then((login) => login.setupPasskey(name, null, show), () => {});
   }

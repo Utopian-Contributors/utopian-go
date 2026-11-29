@@ -19,13 +19,12 @@ import { open as openSheet } from "../prefs/sheet.js";
  * Here, not in social.html, which has no room under its size guardrail.
  * An error line takes no room until it has words: empty, its min-height and
  * a paragraph's margins left a hole under the photo and under Save. On a
- * phone #m has no pad above, so the bar keeps off the panel's top edge.
+ * phone the bar keeps off the panel's top by #m's pad (client/social/main.js).
  */
 const CSS =
   ".ed-err{margin:8px 0 0}" +
   ".ed-err:empty{display:none}" +
-  ".ed-def{display:block}.ed-def[hidden]{display:none}" +
-  "@media (max-width:900px){body.soc #m>.detail-bar:has(>.ed-h){margin-top:12px}}";
+  ".ed-def{display:block}.ed-def[hidden]{display:none}";
 
 /** 4…4, as an address or a credential id is shown in a row. */
 const short = (s) => (s.length > 12 ? `${s.slice(0, 4)}…${s.slice(-4)}` : s);

@@ -88,7 +88,6 @@ const CSS =
   // its room, so the title stays centred.
   ".sh>.detail-bar{margin:0}" +
   "@media (min-width:901px){.sh>.detail-bar .back{visibility:hidden}}" +
-  "@media (max-width:900px){.sh{padding-top:12px}}" +
   ".sh>.err{margin:0}.sh>.err:empty{display:none}";
 
 const cap = (word) => word[0].toUpperCase() + word.slice(1);
