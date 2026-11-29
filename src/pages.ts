@@ -143,12 +143,13 @@ export function renderAuth(html: string, mode: "login" | "register", to: string,
 
 /** A profile's card: picture, name, place, bio, and its row of action tiles. */
 export function profileCard(
-  user: Pick<User, "name" | "address" | "bio" | "loc" | "avatarRev" | "badge">,
+  user: Pick<User, "name" | "address" | "bio" | "loc" | "avatarRev" | "badge" | "automated">,
   own: boolean,
   friend: boolean,
 ): string {
   const name = esc(user.name);
-  const pay = !user.address
+  // An automated account is not paid (routes.ts /u/:name sends no address for it either).
+  const pay = !user.address || (user.automated && !own)
     ? ""
     : own
       ? '<button type="button" class="pa" data-ic="swap">Swap</button>'

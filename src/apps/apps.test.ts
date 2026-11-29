@@ -170,13 +170,11 @@ test("the backtest holds the shares it is given", () => {
   assert.equal(r.rebalances, 1);
 });
 
-test("Cow Trader's posts say the trade, and nothing for a target reached", () => {
-  const call = parseSignal(CALL) as Parameters<typeof postText>[0];
-  assert.equal(postText(call, null), "Opened a short on $XRP at 0.97542, 5x.");
+test("Cow Trader's posts give the earnings and the portfolio, never the trade", () => {
+  const since = Date.UTC(2026, 9, 7);
   assert.equal(
-    postText(call, { kind: "closed", how: "tp3", pct: 25.0, exit: 0.9266 }),
-    "Closed the $XRP short at 0.9266: +25.0% on margin. Last target hit.",
+    postText(123.456, 12_345.67, 10_000, since),
+    "Closed a trade for +$123.46 (+1.0% of the portfolio). The portfolio is at $12,345.67, +23.5% since Oct 7.",
   );
-  assert.equal(postText(call, { kind: "closed", how: "stopped", pct: null, exit: 1.0047 })?.startsWith("Closed the $XRP short at 1.0047: −15.0%"), true);
-  assert.equal(postText(call, { kind: "target", n: 1, stop: null, pct: null }), null);
+  assert.equal(postText(-50, 9_950, 10_000, since), "Closed a trade for −$50.00 (−0.5% of the portfolio). The portfolio is at $9,950.00, −0.5% since Oct 7.");
 });

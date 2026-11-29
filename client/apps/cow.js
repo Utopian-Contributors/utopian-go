@@ -563,7 +563,7 @@ function socialView(/** @type {any} */ record) {
     "section",
     { class: "ap-card" },
     el("h3", { text: "On Social" }),
-    el("p", { class: "ap-dim", text: `Every call it takes and every close goes up as a post from @${name}.` }),
+    el("p", { class: "ap-dim", text: `Its portfolio and what each trade earned, posted as @${name}.` }),
     acts,
     note.node,
   );

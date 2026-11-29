@@ -4,15 +4,16 @@ import path from "path";
 import sharp from "sharp";
 import { TERMS_VERSION, shopAdmins } from "../../config";
 import { newPassword, sealForServer, sealPhrase } from "../../social/auth";
-import { resolveTickers, tickersIn } from "../../social/callouts";
 import { AUTOMATED, createBotPost, getUser, insertUser, markAutomated, sql } from "../../social/db";
 import { mnemonicFromEntropy, solanaAddress } from "../../social/keys";
 import { writeAvatar } from "../../social/store";
-import { type Call, type Outcome } from "./signals";
+import { paperMarked } from "./engine";
+import { type Outcome } from "./signals";
 
 /**
- * Cow Trader's own Social profile: every call it takes and every close goes
- * up as a post, from an account nobody signs up for.
+ * Cow Trader's own Social profile: each closed trade goes up as a post of
+ * what it earned and the portfolio's value, never the trade itself (that is
+ * the paid part), from an account nobody signs up for.
  *
  * The account is an ordinary one (wallet, sealed phrase, picture), made on
  * the first boot with a random password nobody holds. An admin (SHOP_ADMINS)
@@ -24,7 +25,12 @@ import { type Call, type Outcome } from "./signals";
  */
 export const COW_PROFILE = process.env.COW_PROFILE || "cowtrader";
 
-const BIO = "Every trade Cow Trader makes, as it makes it. Copy them at https://utopiango.com/cow";
+const BIO = "How Cow Trader is doing: its portfolio, and what each trade earned. Copy it at https://utopiango.com/cow";
+/** Bios it had before, put right on boot unless an admin wrote another. */
+const OLD_BIOS = [
+  "Every trade Cow Trader makes, as it makes it. Copy them at utopiango.com/cow",
+  "Every trade Cow Trader makes, as it makes it. Copy them at https://utopiango.com/cow",
+];
 
 /** A call older than this when the engine reads it is not posted (nor taken): a backfill of the channel must not flood the timeline. */
 const POST_FRESH_MS = 10 * 60_000;
@@ -44,8 +50,7 @@ async function make(): Promise<void> {
   await sql(`CREATE TABLE IF NOT EXISTS cow_posts (signal_id bigint PRIMARY KEY, post_id text, at bigint NOT NULL)`);
   if (await getUser(COW_PROFILE)) {
     await markAutomated(COW_PROFILE);
-    // The first bio named the page without https://, which a bio does not link: put the linked one in, unless an admin wrote another.
-    await sql("UPDATE users SET bio = $2 WHERE name = $1 AND bio = $3", [COW_PROFILE, BIO, BIO.replace("https://", "")]);
+    await sql("UPDATE users SET bio = $2 WHERE name = $1 AND bio = ANY($3)", [COW_PROFILE, BIO, OLD_BIOS]);
     return;
   }
   const phrase = mnemonicFromEntropy(randomBytes(16));
@@ -95,31 +100,30 @@ export function isAdmin(name: string): boolean {
   return shopAdmins().has(name);
 }
 
-const price = (n: number) => String(Number(n.toPrecision(5)));
-const signed = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(1)}%`;
-const HOW: Record<string, string> = {
-  tp3: "Last target hit.",
-  stopped: "Stopped out.",
-  stopped_after_tp: "Stopped out after the first target.",
-  breakeven: "Back at entry.",
-  timed: "Closed early.",
-};
-
-/** What the post says: a call taken, or one closed. Null for a target reached, which is not a trade. */
-export function postText(call: Call, outcome: Outcome | null): string | null {
-  const side = call.side === "short" ? "short" : "long";
-  if (!outcome) return `Opened a ${side} on $${call.symbol} at ${price(call.entry)}, ${call.leverage}x.`;
-  if (outcome.kind !== "closed") return null;
-  const exit = outcome.exit ?? null;
-  const pct = outcome.pct ?? (exit ? (exit / call.entry - 1) * (call.side === "short" ? -1 : 1) * call.leverage * 100 : null);
-  const at = exit ? ` at ${price(exit)}` : "";
-  const result = pct != null ? `: ${signed(pct)} on margin` : "";
-  return `Closed the $${call.symbol} ${side}${at}${result}. ${HOW[outcome.how] ?? ""}`.trim();
-}
+const dollars = (n: number) => `$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const signedUsd = (n: number) => `${n >= 0 ? "+" : "−"}${dollars(n)}`;
+const signedPct = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n).toFixed(1)}%`;
+const day = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /**
- * Post signal `id` as the profile, once. `fresh` false posts it whatever its
- * age (./posts.ts); the engine passes true.
+ * What a close's post says: what the trade earned and where the portfolio
+ * stands. Never the market, side or prices: those are the paid part of Cow
+ * Trader (engine.ts hasAccess).
+ */
+export function postText(earned: number, value: number, start: number, since: number): string {
+  const before = value - earned;
+  const share = before > 0 ? ` (${signedPct((earned / before) * 100)} of the portfolio)` : "";
+  return `Closed a trade for ${signedUsd(earned)}${share}. The portfolio is at ${dollars(value)}, ${signedPct((value / start - 1) * 100)} since ${day(since)}.`;
+}
+
+/** A close read later than this by the engine is not posted: its portfolio figure would be stale. */
+const CLOSE_FRESH_MS = 60 * 60_000;
+
+/**
+ * Post signal `id` as the profile, once, when it closes a trade: the trade's
+ * earnings on the paper record and the portfolio's value then. Opens and
+ * targets are not posted. `fresh` false posts it whatever its age
+ * (./posts.ts); the engine passes true.
  */
 export async function postSignal(id: number, fresh = true): Promise<string | null> {
   await ensureProfile();
@@ -127,35 +131,21 @@ export async function postSignal(id: number, fresh = true): Promise<string | nul
     "SELECT at, kind, call_id, body FROM cow_signals WHERE id = $1",
     [id],
   );
-  if (!s) return null;
-  let call: Call;
-  let outcome: Outcome | null = null;
-  if (s.kind === "call") {
-    // A call is posted when it is taken: read late, the engine does not take it either (engine.ts FRESH_MS).
-    if (fresh && Date.now() - Number(s.at) > POST_FRESH_MS) return null;
-    call = s.body as Call;
-  } else {
-    const [c] = await sql<{ body: Call }>("SELECT body FROM cow_signals WHERE id = $1 AND kind = 'call'", [s.call_id]);
-    if (!c) return null;
-    // A close is posted only under an open that was.
-    if (fresh && !(await sql("SELECT 1 FROM cow_posts WHERE signal_id = $1", [s.call_id])).length) return null;
-    call = c.body;
-    outcome = s.body.outcome as Outcome;
-  }
-  const text = postText(call, outcome);
-  if (!text) return null;
+  if (!s || s.kind === "call" || (s.body?.outcome as Outcome | undefined)?.kind !== "closed") return null;
+  const at = Number(s.at);
+  if (fresh && Date.now() - at > CLOSE_FRESH_MS) return null;
+  const { result } = await paperMarked();
+  const trade = result.trades.find((t) => t.id === s.call_id);
+  // A call from before the record starts, or one without a result, has no dollars on it.
+  if (!trade || trade.usd == null) return null;
+  // The portfolio at the close: now for a fresh one, else the record's first hour after it.
+  const value = fresh ? result.value : (result.series.find((p) => p.at >= at)?.value ?? result.value);
+  const text = postText(trade.usd, value, result.start, result.since);
   // Claimed before posting: two servers reading the same signal post it once.
   const claim = await sql("INSERT INTO cow_posts (signal_id, at) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING signal_id", [id, Date.now()]);
   if (!claim.length) return null;
-  // The coin's card, priced at the trade's own price rather than now.
-  // A ticker the index holds at a price far from the trade's is another coin of that name: no card.
-  const at = Number(s.at);
-  const paid = (outcome?.kind === "closed" ? outcome.exit : null) ?? call.entry;
-  const coins = resolveTickers(tickersIn(text))
-    .calls.filter((c) => Math.abs(c.price / paid - 1) < 0.25)
-    .map((c) => ({ ...c, price: paid }));
   try {
-    const post = await createBotPost(COW_PROFILE, text, at, coins);
+    const post = await createBotPost(COW_PROFILE, text, at, []);
     await sql("UPDATE cow_posts SET post_id = $2 WHERE signal_id = $1", [id, post.id]);
     return post.id;
   } catch (err) {

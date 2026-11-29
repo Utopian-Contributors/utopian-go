@@ -42,6 +42,7 @@ import {
   adsBy,
   bumpAvatar,
   bumpPasskeyCount,
+  automatedAddress,
   automatedPeople,
   busiestPosters,
   chatKey,
@@ -1546,7 +1547,8 @@ socialRouter.get(
       me: await publicMe(me),
       user: {
         name: user.name,
-        address: user.address,
+        // No address, no Pay: an automated account is not paid (its own admin, signed in as it, still gets Swap).
+        address: user.automated && me?.name !== user.name ? "" : user.address,
         bio: user.bio,
         loc: user.loc,
         avatarRev: user.avatarRev,
@@ -1789,6 +1791,7 @@ socialRouter.post(
     if (!me.keyBox) {
       throw new SocialError(409, "Log in with your password once to send from this account.", { setup: true });
     }
+    if (await automatedAddress(req.body.to)) throw new SocialError(400, "That is an automated account: it can't be paid.");
     if (req.body?.challenge == null) {
       throw new SocialError(
         403,

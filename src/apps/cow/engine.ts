@@ -131,6 +131,14 @@ export async function unlock(me: User): Promise<string> {
 /* —— What the page shows —— */
 
 export async function paperRecord() {
+  const { result, list } = await paperMarked();
+  // The trades themselves are not drawn on the chart, so they are not sent.
+  const { trades: _t, ...paper } = result;
+  return { result: paper, recent: list.slice(-10).reverse() };
+}
+
+/** The paper record with every trade's dollars, for @cowtrader's posts (./social.ts) as well as the page. */
+export async function paperMarked() {
   await appSchema();
   const rows = await sql<{ id: number; at: number; kind: string; call_id: number; symbol: string; body: any }>(
     "SELECT id, at, kind, call_id, symbol, body FROM cow_signals ORDER BY id",
@@ -158,9 +166,7 @@ export async function paperRecord() {
   // two records cover the same span; the channel's earlier calls came from a
   // signal system before it.
   const result = await marked(list.filter((c) => c.at >= PAPER_FROM), SHARE);
-  // The trades themselves are not drawn on the chart, so they are not sent.
-  const { trades: _t, ...paper } = result;
-  return { result: paper, recent: list.slice(-10).reverse() };
+  return { result, list };
 }
 
 /**

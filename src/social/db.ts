@@ -584,6 +584,7 @@ type UserRow = {
   badge: string;
   status: string;
   badge_rev: number;
+  automated: boolean;
 };
 
 export interface Passkey {
@@ -619,6 +620,8 @@ export interface User {
   badge?: string;
   status?: string;
   badgeRev?: number;
+  /** An app's own account (markAutomated): nobody pays it. */
+  automated?: boolean;
 }
 
 export interface Card {
@@ -673,7 +676,7 @@ export interface NoteRow {
 
 const USER_COLS = `name, uid, pass_salt, pass_hash, phrase_salt, phrase_iv, phrase_tag, phrase_ct,
   address, bio, loc, avatar_rev, last_post, created, passkey_id, passkey_cose, passkey_alg, passkey_count, epoch,
-  key_iv, key_tag, key_ct, terms_version, terms_at, CASE WHEN automated THEN 'bot' ELSE badge END AS badge, status, badge_rev`;
+  key_iv, key_tag, key_ct, terms_version, terms_at, CASE WHEN automated THEN 'bot' ELSE badge END AS badge, status, badge_rev, automated`;
 
 function userFrom(row: UserRow): User {
   return {
@@ -698,6 +701,7 @@ function userFrom(row: UserRow): User {
     badge: row.badge,
     status: row.status,
     badgeRev: row.badge_rev,
+    automated: row.automated,
     passkey:
       row.passkey_id && row.passkey_cose && row.passkey_alg != null && row.passkey_count != null
         ? { id: row.passkey_id, cose: row.passkey_cose, alg: row.passkey_alg, count: row.passkey_count }
@@ -1381,6 +1385,11 @@ export const AUTOMATED = "Automated";
 /** Mark `name` as an app's own account: the bot badge, and its place "Automated". */
 export async function markAutomated(name: string): Promise<void> {
   await db().query("UPDATE users SET automated = true, loc = $2 WHERE name = $1", [name, AUTOMATED]);
+}
+
+/** Whether `address` is an automated account's wallet, which nobody pays. */
+export async function automatedAddress(address: string): Promise<boolean> {
+  return !!(await one<{ name: string }>("SELECT name FROM users WHERE address = $1 AND automated", [address]));
 }
 
 /** The automated accounts, for the top of Friends to add. */
