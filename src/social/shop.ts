@@ -175,7 +175,7 @@ export function markOf(user: { badge?: string; status?: string }): string | unde
  * their address, so a redrawn badge only reaches anyone under a new one: bump
  * this whenever a client/bd-*.svg changes.
  */
-export const BADGE_ART = 4;
+export const BADGE_ART = 5;
 
 export function badgeSrc(name: string, badge: string): string {
   return badge[0] === "u" ? `/social/k/${name}?v=${badge.slice(1)}` : `/bd-${badge}.svg?v=${BADGE_ART}`;
