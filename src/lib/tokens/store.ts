@@ -600,6 +600,11 @@ export function lookupToken(query: string): TokenQuote | null {
 const COLD_RETRY_MS = [5_000, 15_000, 60_000, 300_000];
 
 /** Load any snapshot, then refresh now and hourly thereafter. */
+/** The index from its last snapshot only, for a one-off script that resolves tickers (src/apps/cow/posts.ts). */
+export function loadTokenSnapshot(): boolean {
+  return loadSnapshot();
+}
+
 export function startTokenIndex(): void {
   restoreIcons();
   if (loadSnapshot()) {
