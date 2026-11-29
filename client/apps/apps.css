@@ -293,7 +293,8 @@
 
 .ap-tip:hover::after,
 .ap-tip:focus-visible::after,
-.ap-tip:focus::after {
+.ap-tip:focus::after,
+.ap-tip.on::after {
   display: block;
   opacity: 1;
 

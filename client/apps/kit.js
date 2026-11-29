@@ -69,6 +69,21 @@ export function tip(/** @type {string} */ text, below = false) {
   };
   b.addEventListener("pointerenter", fit);
   b.addEventListener("focus", fit);
+  // A tap opens and closes it: iOS Safari never focuses a tapped button, so :focus alone left it shut on phones.
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    fit();
+    const on = b.classList.toggle("on");
+    if (!on) return;
+    const shut = (/** @type {Event} */ ev) => {
+      if (ev.target === b) return;
+      b.classList.remove("on");
+      removeEventListener("pointerdown", shut, true);
+      removeEventListener("scroll", shut, true);
+    };
+    addEventListener("pointerdown", shut, true);
+    addEventListener("scroll", shut, true);
+  });
   return b;
 }
 
