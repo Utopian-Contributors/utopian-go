@@ -259,6 +259,8 @@ export function mount(ctx) {
   }
 
   function lockState() {
+    // An automated account's inbox, opened for its admin by the server (loadStatus).
+    if (status.server && mine) return "ready";
     if (!status.cred) return "nopasskey";
     if (!status.key) return "off";
     if (!mine) return status.key.cred === status.cred ? "locked" : "moved";
@@ -300,6 +302,16 @@ export function mount(ctx) {
     const held = opened.get(name);
     mine = held && status.key && held.v === status.key.v ? held : null;
     pairs.clear();
+    // The support inbox (src/social/routes.ts /ck/server): the server opens its key for an admin.
+    if (!mine && status.server) {
+      try {
+        const k = await ctx.pull("/api/social/ck/server");
+        mine = { v: k.v, priv: await subtle.importKey("pkcs8", u8(k.pkcs8), ECDH, false, ["deriveBits"]) };
+        opened.set(name, mine);
+      } catch {
+        mine = null;
+      }
+    }
   }
 
   // Sidebar.
@@ -1116,7 +1128,11 @@ export function mount(ctx) {
     const foot = peerOf(who).cur
       ? composer(who)
       : el("p", { class: "muted chat-off", text: `${who} hasn't turned on Messenger yet. They need a passkey to receive encrypted messages.` });
-    main.replaceChildren(head(who), box, foot);
+    // To an automated account: its admins read it, and the server holds its key.
+    const note = /^bot\b/.test(peerOf(who).mark || "")
+      ? el("p", { class: "muted chat-off", text: `Support chat: the UtopianGo team reads messages to @${who}. They are not end-to-end encrypted.` })
+      : null;
+    main.replaceChildren(...[head(who), box, note, foot].filter(Boolean));
     toBottom();
     armOlder(g);
   }

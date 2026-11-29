@@ -1,5 +1,5 @@
 import { type KeyBox, pepperHash, wrapPhraseCt } from "./auth";
-import { randomBytes } from "crypto";
+import { generateKeyPairSync, randomBytes } from "crypto";
 import { readFileSync } from "fs";
 import path from "path";
 import { Pool, type PoolClient, types } from "pg";
@@ -1610,6 +1610,21 @@ export async function chatKey(name: string): Promise<ChatKey | null> {
 /** Every public key a person has had. Older messages were sealed to older ones. */
 export async function chatKeys(name: string): Promise<{ v: number; pub: string }[]> {
   return many<{ v: number; pub: string }>("SELECT v, pub FROM chat_keys WHERE name = $1 ORDER BY v", [name]);
+}
+
+/**
+ * Messenger for an automated account (src/apps/cow/social.ts): a key the
+ * server makes and keeps sealed under its own key, marked cred 'server', so
+ * the admins who run the account can read its inbox (routes.ts /ck/server).
+ * Its messages are not end to end; the chat says so to whoever writes to it.
+ */
+export async function ensureServerChatKey(name: string, seal: (text: string) => { iv: string; tag: string; ct: string }): Promise<void> {
+  if (await chatKey(name)) return;
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const jwk = publicKey.export({ format: "jwk" });
+  const pub = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, "base64url"), Buffer.from(jwk.y!, "base64url")]).toString("base64url");
+  const pkcs8 = (privateKey.export({ type: "pkcs8", format: "der" }) as Buffer).toString("base64url");
+  await addChatKey(name, { pub, cred: "server", iv: "", ct: JSON.stringify(seal(pkcs8)) }, Date.now());
 }
 
 export async function addChatKey(

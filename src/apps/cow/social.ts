@@ -4,7 +4,7 @@ import path from "path";
 import sharp from "sharp";
 import { TERMS_VERSION, shopAdmins } from "../../config";
 import { newPassword, sealForServer, sealPhrase } from "../../social/auth";
-import { AUTOMATED, createBotPost, getUser, insertUser, markAutomated, sql } from "../../social/db";
+import { AUTOMATED, createBotPost, ensureServerChatKey, getUser, insertUser, markAutomated, sql } from "../../social/db";
 import { mnemonicFromEntropy, solanaAddress } from "../../social/keys";
 import { writeAvatar } from "../../social/store";
 import { paperMarked } from "./engine";
@@ -19,7 +19,9 @@ import { type Outcome } from "./signals";
  * the first boot with a random password nobody holds. An admin (SHOP_ADMINS)
  * manages it by signing in to it from the Cow Trader page
  * (/apps/cow/profile/manage): it joins their account picker, where they edit
- * its profile, post or delete as it, and switch back.
+ * its profile, post as it, answer its Messenger inbox, and switch back. The
+ * inbox is the support chat: its key is the server's (db.ts
+ * ensureServerChatKey), and each message to it alerts every admin.
  *
  * Each signal is posted once (cow_posts), whichever server reads it first.
  */
@@ -50,6 +52,7 @@ async function make(): Promise<void> {
   await sql(`CREATE TABLE IF NOT EXISTS cow_posts (signal_id bigint PRIMARY KEY, post_id text, at bigint NOT NULL)`);
   if (await getUser(COW_PROFILE)) {
     await markAutomated(COW_PROFILE);
+    await ensureServerChatKey(COW_PROFILE, sealForServer);
     await sql("UPDATE users SET bio = $2 WHERE name = $1 AND bio = ANY($3)", [COW_PROFILE, BIO, OLD_BIOS]);
     return;
   }
@@ -79,6 +82,7 @@ async function make(): Promise<void> {
   });
   if (!inserted) return;
   await markAutomated(COW_PROFILE);
+  await ensureServerChatKey(COW_PROFILE, sealForServer);
   writeAvatar(COW_PROFILE, ...(await cowPicture()));
   console.log(`[cow] made the @${COW_PROFILE} profile`);
 }

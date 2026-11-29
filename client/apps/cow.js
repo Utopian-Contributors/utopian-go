@@ -545,19 +545,24 @@ function socialView(/** @type {any} */ record) {
   const acts = el("div", { class: "ap-acts" }, el("a", { class: "ap-btn ap-quiet", href: `/social/u/${name}`, text: `See @${name}` }));
   const note = noteLine();
   if (record.admin) {
-    const b = /** @type {HTMLButtonElement} */ (el("button", { class: "ap-btn ap-quiet", type: "button", text: "Manage profile" }));
-    b.addEventListener("click", async () => {
-      b.disabled = true;
-      note.say(`Signing in as @${name}…`);
-      try {
-        const { url } = await post("/cow/profile/manage", {});
-        location.assign(url);
-      } catch (err) {
-        note.say(reason(err), true);
-        b.disabled = false;
-      }
-    });
-    acts.append(b);
+    // An alert's link (src/social/routes.ts) names who wrote to the support inbox.
+    const asker = new URLSearchParams(location.search).get("support");
+    const manage = (/** @type {string} */ text, /** @type {string | undefined} */ to) => {
+      const b = /** @type {HTMLButtonElement} */ (el("button", { class: "ap-btn ap-quiet", type: "button", text }));
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        note.say(`Signing in as @${name}…`);
+        try {
+          const { url } = await post("/cow/profile/manage", to ? { to } : {});
+          location.assign(url);
+        } catch (err) {
+          note.say(reason(err), true);
+          b.disabled = false;
+        }
+      });
+      return b;
+    };
+    acts.append(manage("Manage profile"), manage(asker ? `Reply to @${asker}` : "Support inbox", asker || "inbox"));
   }
   return el(
     "section",

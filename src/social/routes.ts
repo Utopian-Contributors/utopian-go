@@ -173,7 +173,7 @@ import { avatarFile, badgeFile, bannerFile, chatAudioFile, chatPhotoFile, postAu
 import { MAX_SLIPPAGE_BPS, swapFor } from "./swap";
 import { verifyAssertion, verifyRegistration } from "./webauthn";
 import { mountApps } from "../apps/routes";
-import { pushTo } from "../apps/push";
+import { notify, pushTo } from "../apps/push";
 
 
 /**
@@ -2000,9 +2000,37 @@ socialRouter.get(
   readLimit,
   wrap(async (_req, res) => {
     const me = requireUser(res);
-    res.json({ cred: me.passkey?.id ?? null, key: await chatKey(me.name) });
+    const key = await chatKey(me.name);
+    // An automated account's key is the server's (db.ts ensureServerChatKey): its box is not sent, /ck/server opens it.
+    if (key?.cred === "server") res.json({ cred: null, server: true, key: { v: key.v, pub: key.pub, cred: "server", iv: "", ct: "" } });
+    else res.json({ cred: me.passkey?.id ?? null, key });
   }),
 );
+
+/**
+ * An automated account's Messenger key, opened, for an admin running it: the
+ * account is the session, and an admin (SHOP_ADMINS) is signed in beside it
+ * in this browser (apps/routes.ts /apps/cow/profile/manage put them there).
+ */
+socialRouter.get(
+  "/ck/server",
+  requireAuth,
+  secretLimit,
+  wrap(async (req, res) => {
+    const me = requireUser(res);
+    if (!me.automated || !(await adminBeside(req))) throw new SocialError(403, "Only an admin can open this inbox.");
+    const key = await chatKey(me.name);
+    if (!key || key.cred !== "server") throw new SocialError(404, "No inbox key.");
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ v: key.v, pkcs8: openForServer(JSON.parse(key.ct)) });
+  }),
+);
+
+/** Whether an admin, still signed in (their epoch current), is held in this browser beside the active account. */
+async function adminBeside(req: Request): Promise<boolean> {
+  const admins = shopAdmins();
+  return (await liveHeld(req)).live.some(({ user }) => admins.has(user.name));
+}
 
 socialRouter.post(
   "/ck/options",
@@ -2177,6 +2205,18 @@ socialRouter.post(
       throw new SocialError(409, "A key changed. Try again.", { stale: true });
     }
     res.json({ message: sent });
+    // To an automated account, its support inbox: every admin hears of it.
+    if (peer.automated && !me.automated) {
+      for (const admin of shopAdmins()) {
+        if (admin === me.name) continue;
+        void notify(admin, {
+          app: "cow",
+          title: `Support: @${me.name} wrote to @${peer.name}`,
+          body: "Open the inbox from the Cow Trader page.",
+          url: `/cow?support=${me.name}`,
+        }).catch((err: unknown) => console.warn("[social] support alert:", (err as Error)?.message ?? err));
+      }
+    }
     // Sealed: the push can only say what kind of message it is, never what it says.
     void pushTo(peer.name, "social", {
       title: me.name,

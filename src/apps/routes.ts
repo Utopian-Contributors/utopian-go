@@ -253,7 +253,10 @@ export function mountApps(r: Router, h: Helpers): void {
       const bot = await getUser(COW_PROFILE);
       if (!bot) throw new SocialError(404, "The profile is not there yet.");
       setSession(req, res, bot.name, bot.epoch);
-      res.json({ ok: true, url: `/social/u/${bot.name}` });
+      // `to`: "inbox" for its Messenger, or a name for that person's chat in it.
+      const to = req.body?.to;
+      const url = to === "inbox" ? "/social/c" : typeof to === "string" && /^[a-z0-9_]{3,16}$/.test(to) ? `/social/c/${to}` : `/social/u/${bot.name}`;
+      res.json({ ok: true, url });
     }),
   );
   // A month: cow.UNLOCK_USD in USDC to the treasury, after a fresh passkey.
