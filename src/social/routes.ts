@@ -42,6 +42,7 @@ import {
   adsBy,
   bumpAvatar,
   bumpPasskeyCount,
+  automatedPeople,
   busiestPosters,
   chatKey,
   chatKeys,
@@ -1476,6 +1477,21 @@ function busiestNow() {
   return busiest.list;
 }
 
+let automated: { at: number; list: Promise<Awaited<ReturnType<typeof automatedPeople>>> } | null = null;
+
+/** The automated accounts, kept for a minute like the ranking. */
+function automatedNow() {
+  const now = Date.now();
+  if (!automated || now - automated.at > BUSIEST_TTL_MS) {
+    const list = automatedPeople();
+    automated = { at: now, list };
+    list.catch(() => {
+      if (automated?.list === list) automated = null;
+    });
+  }
+  return automated.list;
+}
+
 /**
  * The desktop timeline's right column: the most active people, less the
  * viewer and whoever they already added, then the top of the wallet page's
@@ -1486,10 +1502,12 @@ socialRouter.get(
   readLimit,
   wrap(async (_req, res) => {
     const me = currentUser(res);
-    const [ranked, added] = await Promise.all([busiestNow(), me ? friendNames(me.name) : []]);
+    const [bots, ranked, added] = await Promise.all([automatedNow(), busiestNow(), me ? friendNames(me.name) : []]);
     const skip = new Set([me?.name, ...added]);
+    // Automated accounts (Cow Trader's) first, then the busiest people.
+    const people = [...bots, ...ranked.filter((person) => !bots.some((b) => b.name === person.name))];
     res.json({
-      people: ranked.filter((person) => !skip.has(person.name)).slice(0, TO_ADD),
+      people: people.filter((person) => !skip.has(person.name)).slice(0, TO_ADD),
       assets: railAssets(ASSETS),
     });
   }),

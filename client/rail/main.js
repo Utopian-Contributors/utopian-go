@@ -71,7 +71,7 @@ function people(list, { send, face, openAuth, me, marks }) {
           "span",
           { class: "rl-id" },
           el("b", {}, person.name, ...marks(person.name, person.mark)),
-          el("small", { text: person.posts === 1 ? "1 post this month" : `${person.posts} posts this month` }),
+          el("small", { text: person.automated ? "Automated" : person.posts === 1 ? "1 post this month" : `${person.posts} posts this month` }),
         ),
       ),
       add,

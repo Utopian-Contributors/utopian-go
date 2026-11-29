@@ -306,6 +306,9 @@ CREATE INDEX IF NOT EXISTS ad_orders_open ON ad_orders (at) WHERE paid_at IS NUL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS badge text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS badge_rev integer NOT NULL DEFAULT 0;
+-- An account an app runs and admins manage (src/apps/cow/social.ts): it wears
+-- the 'bot' badge whatever it has on, and its place reads "Automated".
+ALTER TABLE users ADD COLUMN IF NOT EXISTS automated boolean NOT NULL DEFAULT false;
 -- A checkout for one pack, kept as its receipt as an ad's is: the Solana Pay
 -- request, and the transfer that paid it. A paid order is the pack owned.
 CREATE TABLE IF NOT EXISTS shop_orders (
@@ -670,7 +673,7 @@ export interface NoteRow {
 
 const USER_COLS = `name, uid, pass_salt, pass_hash, phrase_salt, phrase_iv, phrase_tag, phrase_ct,
   address, bio, loc, avatar_rev, last_post, created, passkey_id, passkey_cose, passkey_alg, passkey_count, epoch,
-  key_iv, key_tag, key_ct, terms_version, terms_at, badge, status, badge_rev`;
+  key_iv, key_tag, key_ct, terms_version, terms_at, CASE WHEN automated THEN 'bot' ELSE badge END AS badge, status, badge_rev`;
 
 function userFrom(row: UserRow): User {
   return {
@@ -830,7 +833,7 @@ function cardFrom(row: CardRow): Card {
  * a space between ("blue mango", "blue ", " mango"), or null for neither. Null
  * leaves the field out of the JSON, so most rows cost nothing.
  */
-export const MARK = (u: string) => `NULLIF(${u}.badge || ' ' || ${u}.status, ' ')`;
+export const MARK = (u: string) => `NULLIF(CASE WHEN ${u}.automated THEN 'bot' ELSE ${u}.badge END || ' ' || ${u}.status, ' ')`;
 
 /** `$1` is the viewer, or null when nobody is logged in. `from` names the posts `p`. */
 function card(from: string): string {
@@ -1372,6 +1375,22 @@ export async function busiestPosters(
   return rows.map((row) => ({ name: row.name, bio: row.bio, avatarRev: row.avatar_rev, mark: row.mark ?? undefined, posts: row.posts }));
 }
 
+/** What an automated account's place always reads. */
+export const AUTOMATED = "Automated";
+
+/** Mark `name` as an app's own account: the bot badge, and its place "Automated". */
+export async function markAutomated(name: string): Promise<void> {
+  await db().query("UPDATE users SET automated = true, loc = $2 WHERE name = $1", [name, AUTOMATED]);
+}
+
+/** The automated accounts, for the top of Friends to add. */
+export async function automatedPeople(): Promise<{ name: string; bio: string; avatarRev: number; mark?: string; posts: number; automated: true }[]> {
+  const rows = await many<{ name: string; bio: string; avatar_rev: number; mark: string | null }>(
+    `SELECT u.name, u.bio, u.avatar_rev, ${MARK("u")} AS mark FROM users u WHERE u.automated ORDER BY u.created`,
+  );
+  return rows.map((row) => ({ name: row.name, bio: row.bio, avatarRev: row.avatar_rev, mark: row.mark ?? undefined, posts: 0, automated: true }));
+}
+
 /** The names someone has added. The friends key leads with the owner, so this is one index range. */
 export async function friendNames(owner: string): Promise<string[]> {
   const rows = await many<{ friend: string }>("SELECT friend FROM friends WHERE owner = $1", [owner]);
@@ -1405,7 +1424,7 @@ export async function updateProfile(name: string, bio: string | null, loc: strin
   await db().query(
     `UPDATE users SET
        bio = COALESCE($2, bio),
-       loc = COALESCE($3, loc)
+       loc = CASE WHEN automated THEN '${AUTOMATED}' ELSE COALESCE($3, loc) END
      WHERE name = $1`,
     [name, bio, loc],
   );

@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { TERMS_VERSION, shopAdmins } from "../../config";
 import { newPassword, sealForServer, sealPhrase } from "../../social/auth";
 import { resolveTickers, tickersIn } from "../../social/callouts";
-import { createBotPost, getUser, insertUser, sql } from "../../social/db";
+import { AUTOMATED, createBotPost, getUser, insertUser, markAutomated, sql } from "../../social/db";
 import { mnemonicFromEntropy, solanaAddress } from "../../social/keys";
 import { writeAvatar } from "../../social/store";
 import { type Call, type Outcome } from "./signals";
@@ -24,7 +24,7 @@ import { type Call, type Outcome } from "./signals";
  */
 export const COW_PROFILE = process.env.COW_PROFILE || "cowtrader";
 
-const BIO = "Every trade Cow Trader makes, as it makes it. Copy them at utopiango.com/cow";
+const BIO = "Every trade Cow Trader makes, as it makes it. Copy them at https://utopiango.com/cow";
 
 /** A call older than this when the engine reads it is not posted (nor taken): a backfill of the channel must not flood the timeline. */
 const POST_FRESH_MS = 10 * 60_000;
@@ -42,7 +42,12 @@ export function ensureProfile(): Promise<void> {
 
 async function make(): Promise<void> {
   await sql(`CREATE TABLE IF NOT EXISTS cow_posts (signal_id bigint PRIMARY KEY, post_id text, at bigint NOT NULL)`);
-  if (await getUser(COW_PROFILE)) return;
+  if (await getUser(COW_PROFILE)) {
+    await markAutomated(COW_PROFILE);
+    // The first bio named the page without https://, which a bio does not link: put the linked one in, unless an admin wrote another.
+    await sql("UPDATE users SET bio = $2 WHERE name = $1 AND bio = $3", [COW_PROFILE, BIO, BIO.replace("https://", "")]);
+    return;
+  }
   const phrase = mnemonicFromEntropy(randomBytes(16));
   const secret = randomBytes(24).toString("base64url");
   const [pass, box] = await Promise.all([newPassword(secret), sealPhrase(phrase, secret)]);
@@ -58,7 +63,7 @@ async function make(): Promise<void> {
     phraseCt: box.ct,
     address: solanaAddress(phrase),
     bio: BIO,
-    loc: "",
+    loc: AUTOMATED,
     avatarRev: 1,
     lastPost: 0,
     passkey: null,
@@ -68,6 +73,7 @@ async function make(): Promise<void> {
     terms: { version: TERMS_VERSION, at: now },
   });
   if (!inserted) return;
+  await markAutomated(COW_PROFILE);
   writeAvatar(COW_PROFILE, ...(await cowPicture()));
   console.log(`[cow] made the @${COW_PROFILE} profile`);
 }

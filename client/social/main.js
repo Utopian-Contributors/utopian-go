@@ -488,7 +488,7 @@ function renderSide(person) {
       el("h2", {}, person.name, marks(person.name, badge)[0]),
       person.loc ? el("span", { class: "muted", text: `[${person.loc}]` }) : null,
     ),
-    person.bio ? el("p", { class: "ld", text: person.bio }) : null,
+    person.bio ? el("p", { class: "ld" }, linkedText(person.bio, [])) : null,
     el(
       "div",
       { class: "pacts" },

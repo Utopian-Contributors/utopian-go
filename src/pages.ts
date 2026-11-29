@@ -171,9 +171,40 @@ export function profileCard(
   return (
     (pic ? `<div class="pfw">${pic}</div>` : "") +
     `<div class="name"><h2>${name}${badge}</h2>${user.loc ? `<span class="muted">[${esc(user.loc)}]</span>` : ""}</div>` +
-    (user.bio ? `<p class="ld">${esc(user.bio)}</p>` : "") +
+    (user.bio ? `<p class="ld">${linkedBio(user.bio)}</p>` : "") +
     `<div class="pacts">${pay}${add}${last}</div>`
   );
+}
+
+/**
+ * A bio with its web addresses and @names as links, as the page's own script
+ * draws it (client/social/main.js linkedText), so the card does not change once it runs.
+ */
+export function linkedBio(bio: string): string {
+  let out = "";
+  let last = 0;
+  for (const m of bio.matchAll(/(https?:\/\/|www\.)[^\s<>"]+|(^|[^a-z0-9_])@([a-z0-9_]{3,16})/gi)) {
+    if (m[1]) {
+      let url = m[0];
+      while (/[.,;:!?'\])]$/.test(url) && !(url.endsWith(")") && url.split(")").length <= url.split("(").length)) url = url.slice(0, -1);
+      const href = /^www\./i.test(url) ? `https://${url}` : url;
+      try {
+        new URL(href);
+      } catch {
+        continue;
+      }
+      const bare = url.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
+      const text = bare.length > 40 ? `${bare.slice(0, 39)}…` : bare;
+      out += `${esc(bio.slice(last, m.index))}<a href="${esc(href)}" target="_blank" rel="noopener nofollow ugc" title="${esc(href)}">${esc(text)}</a>`;
+      last = m.index! + url.length;
+      continue;
+    }
+    const start = m.index! + m[2].length;
+    const name = m[3].toLowerCase();
+    out += `${esc(bio.slice(last, start))}<a href="/social/u/${name}">@${name}</a>`;
+    last = start + m[0].length - m[2].length;
+  }
+  return out + esc(bio.slice(last));
 }
 
 /**

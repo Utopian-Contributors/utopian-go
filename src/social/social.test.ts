@@ -3776,3 +3776,12 @@ test("Shotgun over HTTP: the bank spins the wheel, banks a synced game, and buys
     await close();
   }
 });
+
+test("a bio's addresses and @names are links, and the rest stays escaped", async () => {
+  const { linkedBio } = await import("../pages");
+  assert.equal(
+    linkedBio("Copy at https://utopiango.com/cow. Ask @Mara <3"),
+    'Copy at <a href="https://utopiango.com/cow" target="_blank" rel="noopener nofollow ugc" title="https://utopiango.com/cow">utopiango.com/cow</a>. Ask <a href="/social/u/mara">@mara</a> &lt;3',
+  );
+  assert.equal(linkedBio('www.x.io/"><script>'), '<a href="https://www.x.io/" target="_blank" rel="noopener nofollow ugc" title="https://www.x.io/">x.io</a>&quot;&gt;&lt;script&gt;');
+});
