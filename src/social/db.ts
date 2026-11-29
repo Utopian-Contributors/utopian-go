@@ -1079,6 +1079,13 @@ async function withFiles<T extends object>(
   return created;
 }
 
+/** A post from an app's own account (src/apps/cow/social.ts): text only, dated `at`, never told to wait. */
+export async function createBotPost(by: string, text: string, at: number, coins: Callout[]): Promise<Card> {
+  const made = await insertPost(newId(), by, text, at, [], null, coins, false);
+  if ("wait" in made) throw new Error("a bot post was told to wait");
+  return made;
+}
+
 function insertPost(
   id: string,
   by: string,
@@ -1087,6 +1094,7 @@ function insertPost(
   sizes: (PhotoSize | null)[],
   memo: Memo | null,
   coins: Callout[],
+  limited = true,
 ): Promise<{ wait: number } | Card> {
   return tx(async (client) => {
     const row = await one<{ last_post: number; avatar_rev: number; mark: string | null }>(
@@ -1095,14 +1103,14 @@ function insertPost(
       client,
     );
     if (!row) throw new SocialError(401, "Log in first.");
-    const wait = postWait(Number(row.last_post), at);
+    const wait = limited ? postWait(Number(row.last_post), at) : 0;
     if (wait > 0) return { wait };
     await client.query(
       "INSERT INTO posts (id, by_name, text, at, views, photos, audio, wave, coins, sizes) VALUES ($1,$2,$3,$4,0,$5,$6,$7,$8,$9)",
       // As JSON text: handed an array, pg would write a Postgres array.
       [id, by, text, at, sizes.length, memo?.ms ?? 0, memo?.wave ?? "", JSON.stringify(coins), JSON.stringify(sizes)],
     );
-    await client.query("UPDATE users SET last_post = $2 WHERE name = $1", [by, at]);
+    await client.query("UPDATE users SET last_post = GREATEST(last_post, $2) WHERE name = $1", [by, at]);
     return {
       id, by, text, at, views: 0, replies: 0, saved: false, reposted: false,
       repost: null, replyTo: null, root: null, repostBy: null, originalRev: 0, avatarRev: row.avatar_rev,

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { BASKETS, despike, simulate, targetsOf, weightsFrom } from "./baskets";
 import { paper, parseSignal } from "./cow/signals";
 import { validSubscription } from "./push";
+import { postText } from "./cow/social";
 
 const CALL = `🔴 XRPUSDT  ·  SHORT  ·  x5
 
@@ -167,4 +168,15 @@ test("the backtest holds the shares it is given", () => {
   assert.equal(r.values[1], 1750);
   assert.equal(r.held[1], 1750);
   assert.equal(r.rebalances, 1);
+});
+
+test("Cow Trader's posts say the trade, and nothing for a target reached", () => {
+  const call = parseSignal(CALL) as Parameters<typeof postText>[0];
+  assert.equal(postText(call, null), "Opened a short on $XRP at 0.97542, 5x.");
+  assert.equal(
+    postText(call, { kind: "closed", how: "tp3", pct: 25.0, exit: 0.9266 }),
+    "Closed the $XRP short at 0.9266: +25.0% on margin. Last target hit.",
+  );
+  assert.equal(postText(call, { kind: "closed", how: "stopped", pct: null, exit: 1.0047 })?.startsWith("Closed the $XRP short at 1.0047: −15.0%"), true);
+  assert.equal(postText(call, { kind: "target", n: 1, stop: null, pct: null }), null);
 });

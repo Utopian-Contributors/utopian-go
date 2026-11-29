@@ -1,5 +1,5 @@
 import type { Request, RequestHandler, Response, Router } from "express";
-import { type User } from "../social/db";
+import { type User, getUser } from "../social/db";
 import { currentUser, requireAuth, requireUser } from "../social/guard";
 import { SocialError } from "../social/limits";
 import * as bal from "./balancer";
@@ -11,6 +11,8 @@ import { market } from "./cow/phoenix";
 import { logoPng } from "./cow/record";
 import { knownMarks, markWatchers, watchMarks } from "./cow/marks";
 import { botAddress } from "./keys";
+import { COW_PROFILE, ensureProfile, isAdmin } from "./cow/social";
+import { setSession } from "../social/auth";
 import { ALERT_APPS, alertApp, appsOn, deviceCount, eventsFor, subscribe, unsubscribe, validSubscription, vapidKeys } from "./push";
 
 /**
@@ -231,9 +233,27 @@ export function mountApps(r: Router, h: Helpers): void {
     wrap(async (_req, res) => {
       const { result, recent } = await cow.paperRecord();
       const me = currentUser(res);
-      const base = { listening: listening(), bot: botAddress() };
+      const base = { listening: listening(), bot: botAddress(), profile: COW_PROFILE, admin: !!me && isAdmin(me.name) };
       if (me && (await cow.hasAccess(me.name))) res.json({ paper: result, recent, ...base });
       else res.json({ ...cow.lockedRecord(result, me ? "pay" : "login"), ...base });
+    }),
+  );
+  // An admin signs in to the @cowtrader profile (cow/social.ts) to edit it or
+  // post and delete as it; their own account stays in the picker to switch back.
+  r.post(
+    "/apps/cow/profile/manage",
+    requireAuth,
+    writeLimit,
+    readJson,
+    wrap(async (req, res) => {
+      assertSameOrigin(req);
+      const me = requireUser(res);
+      if (!isAdmin(me.name)) throw new SocialError(403, "Only an admin can manage this profile.");
+      await ensureProfile();
+      const bot = await getUser(COW_PROFILE);
+      if (!bot) throw new SocialError(404, "The profile is not there yet.");
+      setSession(req, res, bot.name, bot.epoch);
+      res.json({ ok: true, url: `/social/u/${bot.name}` });
     }),
   );
   // A month: cow.UNLOCK_USD in USDC to the treasury, after a fresh passkey.

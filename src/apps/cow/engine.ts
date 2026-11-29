@@ -13,6 +13,7 @@ import * as phx from "./phoenix";
 import { type Call, type Outcome } from "./signals";
 import { type Trade, marked } from "./record";
 import { startListener } from "./telegram";
+import { ensureProfile, postSignal } from "./social";
 
 /**
  * Cow Trader: every call Mark posts, copied into the Phoenix account of
@@ -305,6 +306,7 @@ export function runEngine(): void {
 }
 
 export function startCow(): void {
+  ensureProfile().catch((err) => console.warn("[cow] profile:", (err as Error)?.message ?? err));
   startListener(runEngine);
   // Positions closed on chain by their stop or target, and each day's loss check.
   setInterval(runEngine, 5 * 60_000).unref();
@@ -324,6 +326,8 @@ async function step(): Promise<void> {
       console.warn(`[cow] signal ${s.id}:`, (err as Error)?.message ?? err);
     }
     await sql("UPDATE cow_signals SET done = true WHERE id = $1", [s.id]);
+    // On Social as @cowtrader (./social.ts); a failed post never holds up a trade.
+    await postSignal(s.id).catch((err) => console.warn(`[cow] post for signal ${s.id}:`, (err as Error)?.message ?? err));
   }
   await reconcile();
 }

@@ -47,11 +47,12 @@ export function cowView(record, mine, ctx) {
   const calls = callsView(locked ? SAMPLE_CALLS : record.recent);
   const trades = locked ? lockedView(record, ctx, [open, calls]) : null;
   const history = live && mine.positions.length ? historyView(mine.positions) : null;
+  const social = record.profile ? socialView(record) : null;
   if (!ctx.side) {
-    root.append(...(trades ? [money, trades] : [money, open, calls, history]).filter(Boolean));
+    root.append(...(trades ? [money, trades, social] : [money, open, calls, history, social]).filter(Boolean));
     return root;
   }
-  const left = trades ? [money, trades] : [money, open, calls];
+  const left = trades ? [money, trades, social] : [money, open, calls, social];
   const right = [...ctx.side.before, history, ...ctx.side.after];
   root.append(columns(left, right));
   return root;
@@ -536,6 +537,36 @@ function callsView(/** @type {any[]} */ recent) {
     ),
   );
   return box;
+}
+
+/** Where every trade is posted (src/apps/cow/social.ts); an admin can sign in to that profile from here. */
+function socialView(/** @type {any} */ record) {
+  const name = record.profile;
+  const acts = el("div", { class: "ap-acts" }, el("a", { class: "ap-btn ap-quiet", href: `/social/u/${name}`, text: `See @${name}` }));
+  const note = noteLine();
+  if (record.admin) {
+    const b = /** @type {HTMLButtonElement} */ (el("button", { class: "ap-btn ap-quiet", type: "button", text: "Manage profile" }));
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      note.say(`Signing in as @${name}…`);
+      try {
+        const { url } = await post("/cow/profile/manage", {});
+        location.assign(url);
+      } catch (err) {
+        note.say(reason(err), true);
+        b.disabled = false;
+      }
+    });
+    acts.append(b);
+  }
+  return el(
+    "section",
+    { class: "ap-card" },
+    el("h3", { text: "On Social" }),
+    el("p", { class: "ap-dim", text: `Every call it takes and every close goes up as a post from @${name}.` }),
+    acts,
+    note.node,
+  );
 }
 
 function historyView(/** @type {any[]} */ rows) {
