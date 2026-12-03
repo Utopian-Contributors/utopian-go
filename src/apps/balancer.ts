@@ -49,6 +49,13 @@ const CHECK_MS = 60 * 60_000;
 const MAX_SELL_LOSS = 3;
 /** Below this, in dollars, what a package still holds is dust and not worth a swap. */
 const DUST = 0.5;
+/**
+ * A package pays its own network fees in SOL, and a swap into SOL itself
+ * needs SOL up front (the fee, and rent for the wrapped-SOL account it opens
+ * and closes). So below GAS_FLOOR, well before it runs dry, the package swaps
+ * some of its own holdings into SOL, back up to FEE_RESERVE.
+ */
+const GAS_FLOOR = 4_000_000n;
 
 const feeTo = (): string => process.env.BALANCER_FEE_TO || TREASURY_WALLET;
 const hashCode = (code: string) => createHash("sha256").update(code).digest("hex");
@@ -158,6 +165,29 @@ export async function valueOf(h: Holding, b: Basket): Promise<Valued> {
   const total = usdc + parts.reduce((s, p) => s + p.value, 0);
   for (const p of parts) p.weight = total > 0 ? p.value / total : 0;
   return { total, usdc, parts };
+}
+
+/** Keep the package's SOL for fees topped up from its own holdings: its USDC first, else its largest asset. */
+async function keepGas(h: Holding, b: Basket): Promise<boolean> {
+  const have = await lamports(h.address);
+  if (have >= GAS_FLOOR) return false;
+  if (have < 2_500_000n) {
+    throw new Error(`has ${Number(have) / 1e9} SOL, too little even to swap for more; it needs about 0.01 SOL sent to ${h.address}`);
+  }
+  const solPrice = (await prices([SOL_MINT])).get(SOL_MINT);
+  if (!solPrice) throw new Error("no SOL price to top up its network fees");
+  // 10% over, for slippage and the fee of the swap itself.
+  const dollars = (Number(FEE_RESERVE - have) / 1e9) * solPrice * 1.1;
+  const v = await valueOf(h, b);
+  if (v.usdc >= dollars) {
+    await swapIn(h, USDC_MINT, SOL_MINT, BigInt(Math.ceil(dollars * 1e6)));
+  } else {
+    const top = v.parts.filter((p) => p.mint !== SOL_MINT && p.value >= dollars).sort((x, y) => y.value - x.value)[0];
+    if (!top) throw new Error(`holds nothing worth the ${usd(dollars)} of SOL its network fees need`);
+    await swapIn(h, top.mint, SOL_MINT, BigInt(Math.ceil((Number(top.amount) * dollars) / top.value)));
+  }
+  console.warn(`[balancer] ${h.id} swapped ${usd(dollars)} of its holdings into SOL for network fees`);
+  return true;
 }
 
 /* —— Buying —— */
@@ -370,12 +400,13 @@ const listener = (h: Holding) => h.owner ?? h.gift_from;
 
 /** Spend the package's USDC on its assets, in equal parts. Safe to repeat: it buys only with what USDC is left. */
 async function fill(h: Holding, b: Basket): Promise<void> {
-  const v = await valueOf(h, b);
+  let v = await valueOf(h, b);
   if (v.total < 1) {
     // The funding transaction never landed (it was sent, then dropped): nothing to buy with.
     if (Date.now() - h.created > 10 * 60_000) await sql("UPDATE bal_holdings SET status = 'failed', note = 'No USDC arrived.' WHERE id = $1", [h.id]);
     return;
   }
+  if (await keepGas(h, b)) v = await valueOf(h, b);
   // The USDC split by what each asset is short of its share.
   const targets = targetsOf(b, h.weights);
   const gaps = v.parts.map((p, i) => Math.max(0, v.total * targets[i] - p.value));
@@ -402,6 +433,7 @@ async function fill(h: Holding, b: Basket): Promise<void> {
 
 /** Value the package; past DRIFT, sell what is over its share to USDC and buy what is under. */
 async function rebalance(h: Holding, b: Basket): Promise<void> {
+  await keepGas(h, b);
   const v = await valueOf(h, b);
   const targets = targetsOf(b, h.weights);
   const off = v.parts.some((p, i) => strayed(p.weight, targets[i]));
@@ -453,6 +485,7 @@ async function liquidate(h: Holding, b: Basket): Promise<void> {
   if (!h.owner) throw new Error("no owner to pay out to");
   const owner = await getUser(h.owner);
   if (!owner) throw new Error("owner is gone");
+  await keepGas(h, b);
   const v = await valueOf(h, b);
   for (const p of v.parts) if (p.amount > 0n && p.value >= DUST) await swapIn(h, p.mint, USDC_MINT, p.amount, p.value);
   const left = await valueOf(h, b);
