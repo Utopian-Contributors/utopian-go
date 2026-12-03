@@ -410,3 +410,13 @@ export const NEWS_PICK_DAILY = 120;
 
 /** Photos are drawn at about half the 584px column, so 640 wide covers a 2x screen. */
 export const NEWS_IMG_WIDTH = 640;
+
+/**
+ * Cow Trader's Phoenix builder (Flight): the bot's orders are routed through
+ * it, so the builder fee goes to this authority's Phoenix account. Unset, they
+ * go straight to Phoenix with no builder fee.
+ */
+export const PHX_BUILDER_AUTHORITY = process.env.PHX_BUILDER_AUTHORITY || "";
+
+/** The builder fee in basis points, over the fee registered with Flight; unset keeps the registered one. */
+export const PHX_FEE_BPS = /^\d+$/.test(process.env.PHX_FEE_BPS || "") ? BigInt(process.env.PHX_FEE_BPS!) : null;

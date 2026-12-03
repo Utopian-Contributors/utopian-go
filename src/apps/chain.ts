@@ -56,6 +56,47 @@ export async function sendIxs(payer: string, seed: Buffer, ixs: Ix[], units = 40
   const message = compileMessage(payerKey, [...computeBudget(units, 20_000n), ...ixs], hash);
   const tx = Buffer.concat([shortvec(1), signEd25519(seed, message), message]);
   if (tx.length > 1232) throw new Error(`transaction too large (${tx.length} bytes)`);
+  await simulate(tx);
+  const signature = await rpc("sendTransaction", [tx.toString("base64"), { encoding: "base64", skipPreflight: true, maxRetries: 3 }]);
+  if (typeof signature !== "string") throw new SocialError(502, "The transaction was not sent.");
+  return landed(signature);
+}
+
+/**
+ * Sign with `seed` as fee payer, leave `cosigner`'s signature empty, simulate,
+ * and hand the wire transaction to `submit`, which adds that signature and
+ * sends it (Phoenix's onboarder, src/apps/cow/phoenix.ts onboard). Only the
+ * payer and `cosigner` may sign: the payer signs nothing else's behalf.
+ */
+export async function sendCosigned(payer: string, seed: Buffer, ixs: Ix[], cosigner: string, submit: (wire: string) => Promise<string>): Promise<string> {
+  const payerKey = base58Decode(payer)!;
+  const coKey = base58Decode(cosigner);
+  if (!coKey || coKey.equals(payerKey)) throw new Error("bad cosigner");
+  for (const ix of ixs) {
+    for (const k of ix.keys) if (k.signer && !k.key.equals(payerKey) && !k.key.equals(coKey)) throw new Error("instruction asks for another signer");
+  }
+  const latest = (await rpc("getLatestBlockhash", [{ commitment: "confirmed" }])) as { value?: { blockhash?: string } };
+  const hash = base58Decode(latest?.value?.blockhash || "");
+  if (!hash || hash.length !== 32) throw new SocialError(503, "Solana is not answering. Try again.");
+  const message = compileMessage(payerKey, ixs, hash, [coKey]);
+  // Signatures in the order of the message's first keys: the payer's first, the cosigner's after.
+  const n = message[0];
+  const keyAt = (i: number) => message.subarray(4 + 32 * i, 4 + 32 * (i + 1));
+  if (message[3] < n) throw new Error("unexpected message layout");
+  const sigs = Array.from({ length: n }, (_, i) => (keyAt(i).equals(payerKey) ? signEd25519(seed, message) : Buffer.alloc(64)));
+  const tx = Buffer.concat([shortvec(n), ...sigs, message]);
+  if (tx.length > 1232) throw new Error(`transaction too large (${tx.length} bytes)`);
+  await simulate(tx);
+  return landed(await submit(tx.toString("base64")));
+}
+
+async function landed(signature: string): Promise<string> {
+  const done = await waitForSignature(signature);
+  if (done.status === "failed") throw new SocialError(400, done.error, { signature });
+  return signature;
+}
+
+async function simulate(tx: Buffer): Promise<void> {
   const sim = (await rpc("simulateTransaction", [
     tx.toString("base64"),
     { encoding: "base64", sigVerify: false, replaceRecentBlockhash: false, commitment: "processed" },
@@ -69,11 +110,6 @@ export async function sendIxs(payer: string, seed: Buffer, ixs: Ix[], units = 40
     if (/insufficient funds/i.test(logs)) throw new SocialError(400, "Not enough USDC in the wallet for that amount.");
     throw new SocialError(400, "This transaction would fail right now. Try again in a moment.");
   }
-  const signature = await rpc("sendTransaction", [tx.toString("base64"), { encoding: "base64", skipPreflight: true, maxRetries: 3 }]);
-  if (typeof signature !== "string") throw new SocialError(502, "The transaction was not sent.");
-  const landed = await waitForSignature(signature);
-  if (landed.status === "failed") throw new SocialError(400, landed.error, { signature });
-  return signature;
 }
 
 /** Every token the wallet holds, by mint, in base units, with decimals. */

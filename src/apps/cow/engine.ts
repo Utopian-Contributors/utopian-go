@@ -118,8 +118,8 @@ export async function unlock(me: User): Promise<string> {
     // A month from now, or from the end of the month still running, whichever is later.
     const now = Date.now();
     await sql(
-      `INSERT INTO cow_access (name, paid, signature, at, until) VALUES ($1,$2,$3,$4,$4 + $5)
-       ON CONFLICT (name) DO UPDATE SET paid = $2, signature = $3, at = $4, until = GREATEST(cow_access.until, $4) + $5`,
+      `INSERT INTO cow_access (name, paid, signature, at, until) VALUES ($1,$2,$3,$4::bigint,$4::bigint + $5::bigint)
+       ON CONFLICT (name) DO UPDATE SET paid = $2, signature = $3, at = $4::bigint, until = GREATEST(cow_access.until, $4::bigint) + $5::bigint`,
       [me.name, UNLOCK_USD, signature, now, UNLOCK_MS],
     );
     return signature;
@@ -232,11 +232,10 @@ export async function deposit(me: User, amount: unknown): Promise<string> {
   if ((row ? row.deposited - row.withdrawn : 0) + dollars > MAX_DEPOSIT) throw new SocialError(400, `Cow Trader holds at most $${MAX_DEPOSIT.toLocaleString("en-US")} per person for now.`);
   const have = await usdcOf(me.address);
   if (have < dollars) throw new SocialError(400, `Your wallet has ${usd(have)} USDC. Add USDC or deposit less.`);
-  const live = await phx.account(me.address);
   const seed = solanaSeed(openForServer(me.keyBox));
   let signature: string;
   try {
-    signature = await phx.enroll(me.address, seed, botAddress(), dollars, !live.exists);
+    signature = await phx.enroll(me.address, seed, botAddress(), dollars);
   } finally {
     seed.fill(0);
   }

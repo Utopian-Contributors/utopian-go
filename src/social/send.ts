@@ -77,8 +77,12 @@ interface Instruction {
   data: Buffer;
 }
 
-/** A legacy message with `payer` as the only signer. */
-export function compileMessage(payer: Buffer, instructions: Instruction[], blockhash: Buffer): Buffer {
+/**
+ * A legacy message with `payer` as the first signer and, unless named in
+ * `cosigners`, the only one. Signers come in message order: payer, then the
+ * writable ones, then the read-only ones.
+ */
+export function compileMessage(payer: Buffer, instructions: Instruction[], blockhash: Buffer, cosigners: Buffer[] = []): Buffer {
   const metas = new Map<string, Meta>();
   const add = (m: Meta) => {
     const id = m.key.toString("hex");
@@ -95,11 +99,15 @@ export function compileMessage(payer: Buffer, instructions: Instruction[], block
   }
   const rank = (m: Meta) => (m.signer ? 0 : 2) + (m.writable ? 0 : 1);
   const list = [...metas.values()].sort((a, b) => (a.key.equals(payer) ? -1 : b.key.equals(payer) ? 1 : rank(a) - rank(b)));
-  if (list.filter((m) => m.signer).length !== 1) throw new Error("one signer only");
+  const signers = list.filter((m) => m.signer);
+  if (signers.length !== 1 + cosigners.length || !signers.every((m) => m.key.equals(payer) || cosigners.some((c) => c.equals(m.key)))) {
+    throw new Error(cosigners.length ? "unexpected signers" : "one signer only");
+  }
   const index = (key: Buffer) => list.findIndex((m) => m.key.equals(key));
+  const readonlySigned = signers.filter((m) => !m.writable).length;
   const readonlyUnsigned = list.filter((m) => !m.signer && !m.writable).length;
   return Buffer.concat([
-    Buffer.from([1, 0, readonlyUnsigned]),
+    Buffer.from([signers.length, readonlySigned, readonlyUnsigned]),
     shortvec(list.length),
     ...list.map((m) => m.key),
     blockhash,

@@ -1,7 +1,7 @@
-import { HELIUS_RPC_URL } from "../../config";
+import { HELIUS_RPC_URL, PHX_BUILDER_AUTHORITY, PHX_FEE_BPS } from "../../config";
 import { base58Decode } from "../../social/keys";
 import { rpc } from "../../social/pay";
-import { type Ix, sendIxs } from "../chain";
+import { type Ix, sendCosigned, sendIxs } from "../chain";
 
 /**
  * Phoenix perpetuals, through Ellipsis Labs' Rise SDK for the instructions
@@ -29,7 +29,12 @@ let loaded: Promise<{ rise: Rise; client: any }> | null = null;
 async function phoenix(): Promise<{ rise: Rise; client: any }> {
   loaded ??= esm("@ellipsis-labs/rise").then((rise: Rise) => ({
     rise,
-    client: rise.createPhoenixClient({ ws: false, ...(HELIUS_RPC_URL ? { rpcUrl: HELIUS_RPC_URL } : {}) }),
+    client: rise.createPhoenixClient({
+      ws: false,
+      ...(HELIUS_RPC_URL ? { rpcUrl: HELIUS_RPC_URL } : {}),
+      // Orders go through our Flight builder, which takes the builder fee.
+      ...(PHX_BUILDER_AUTHORITY ? { flight: { builderAuthority: PHX_BUILDER_AUTHORITY, feeBpsOverride: PHX_FEE_BPS } } : {}),
+    }),
   }));
   return loaded.catch((err) => {
     loaded = null;
@@ -167,17 +172,49 @@ const usdc = (amount: number): bigint => BigInt(Math.floor(amount * 1e6));
  * it has none, deposit, and make the bot its position authority. One
  * transaction, signed by their wallet.
  */
-export async function enroll(authority: string, seed: Buffer, bot: string, amount: number, register: boolean): Promise<string> {
-  const { rise, client } = await phoenix();
+export async function enroll(authority: string, seed: Buffer, bot: string, amount: number): Promise<string> {
+  const { client } = await phoenix();
+  if (!(await onboarded(authority))) await onboard(authority, seed);
   const ixs: any[] = [];
-  if (register) {
-    const reg = await client.ixs.buildRegisterTrader({ authority, marginType: rise.MarginType.Cross });
-    ixs.push(...[].concat(reg?.instructions ?? reg));
-  }
   const dep = await client.ixs.buildDepositIxs({ authority, amount: usdc(amount) });
   ixs.push(...dep.instructions);
   ixs.push(await client.ixs.buildDelegateTrader({ traderWallet: authority, traderPdaIndex: 0, traderSubaccountIndex: 0, newPositionAuthority: bot }));
   return send(authority, seed, ixs, 800_000);
+}
+
+/**
+ * Phoenix is invite-only: an account trades and deposits only once Phoenix
+ * has onboarded it. Without a referral code that is Phoenix's register API:
+ * it builds registering the account (signed by the person's wallet, which
+ * pays the rent) and onboarding it (signed by Phoenix's onboarder), and
+ * adds the onboarder's signature when it sends.
+ */
+async function onboard(authority: string, seed: Buffer): Promise<void> {
+  const { client } = await phoenix();
+  const ex = client.api.exchange();
+  const built = await ex.buildRegisterIxs({ traderAuthority: authority, txFeePayer: authority, maxPositions: 128 });
+  const ixs: Ix[] = built.instructions.map((ix: { programId: string; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[]; data: number[] }) => ({
+    program: base58Decode(ix.programId)!,
+    keys: ix.keys.map((k) => ({ key: base58Decode(k.pubkey)!, signer: k.isSigner, writable: k.isWritable })),
+    data: Buffer.from(ix.data),
+  }));
+  if (!ixs.length) return;
+  await sendCosigned(authority, seed, ixs, built.traderOnboarder, async (transaction) => {
+    const sent = await ex.sendRegisterIxs({ transaction, traderAuthority: authority, txFeePayer: authority, maxPositions: 128, traderPdaIndex: 0, traderSubaccountIndex: 0 });
+    return sent.signature;
+  });
+}
+
+/**
+ * Whether Phoenix lets this wallet's account take a deposit (onboard). Read
+ * from the account's own capabilities: Phoenix's invite check says false for
+ * accounts let in without an invite.
+ */
+async function onboarded(authority: string): Promise<boolean> {
+  const { client } = await phoenix();
+  const res = await client.api.traders().getTraderStateSnapshot(authority, { traderPdaIndex: 0 });
+  const dep = res?.snapshot?.capabilities?.capabilities?.depositCollateral;
+  return !!(dep?.immediate || dep?.viaColdActivation);
 }
 
 /** Collateral back to the person's own wallet as USDC. */
