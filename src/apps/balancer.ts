@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "crypto";
 import { TREASURY_WALLET, JUP_SWAP_ENDPOINT } from "../config";
 import { jupFetch } from "../lib/jupiterGate";
+import { waitForSignature } from "../lib/txStatus";
 import { type KeyBox, openForServer } from "../social/auth";
 import { type User, getUser, newId, sql } from "../social/db";
 import { base58Decode, generateMnemonic, solanaAddress, solanaSeed } from "../social/keys";
@@ -44,6 +45,10 @@ const SLIPPAGE_BPS = 100;
 const MIN_TRADE = 2;
 /** How often an active package is valued, and rebalanced if it has strayed. */
 const CHECK_MS = 60 * 60_000;
+/** The most a sale to USDC may fall short of the asset's market value, in percent: worse, it waits for a better market. */
+const MAX_SELL_LOSS = 3;
+/** Below this, in dollars, what a package still holds is dust and not worth a swap. */
+const DUST = 0.5;
 
 const feeTo = (): string => process.env.BALANCER_FEE_TO || TREASURY_WALLET;
 const hashCode = (code: string) => createHash("sha256").update(code).digest("hex");
@@ -98,13 +103,31 @@ async function quote(input: string, output: string, amount: bigint): Promise<{ o
   return { out: BigInt(q.outAmount ?? 0), impact: Number(q.priceImpactPct ?? 1) * 100 };
 }
 
-/** Swap inside a package's own wallet, at a fresh quote, with no referral fee. */
-async function swapIn(h: Holding, input: string, output: string, amount: bigint): Promise<bigint> {
+/**
+ * Swap inside a package's own wallet, at a fresh quote, with no referral fee.
+ * `worth`, for a sale to USDC, is what the amount is worth at market price:
+ * a quote more than MAX_SELL_LOSS under it is refused. Answers only once the
+ * swap has landed, so the balances read after it are the balances after it;
+ * one still in flight throws, and the worker looks again next minute.
+ */
+async function swapIn(h: Holding, input: string, output: string, amount: bigint, worth?: number): Promise<bigint> {
   const { out } = await quote(input, output, amount);
   if (out <= 0n) throw new Error(`no route ${input} → ${output}`);
+  if (worth != null && output === USDC_MINT && Number(out) / 1e6 < worth * (1 - MAX_SELL_LOSS / 100)) {
+    throw new Error(`a sale for ${usd(Number(out) / 1e6)} of what is worth ${usd(worth)} is too far under market; waiting for a better one`);
+  }
   const phrase = openBasket(h.box);
   const r = await swapFor(h.address, phrase, { input, output, amount: amount.toString(), slippageBps: SLIPPAGE_BPS, quotedOut: out, noFee: true });
+  if (!r.confirmed) throw new Error(`swap ${r.signature} has not landed yet`);
   return BigInt(r.outAmount);
+}
+
+/** Send from a package's wallet and wait until it has landed; false if it has not (yet). */
+async function sendOut(h: Holding, to: string, mint: string, amount: bigint): Promise<boolean> {
+  const { signature } = await sendFor(h.address, openBasket(h.box), { to: base58Decode(to)!, mint, amount });
+  const landed = await waitForSignature(signature, 60_000);
+  if (landed.status === "failed") throw new Error(`send ${signature} failed: ${landed.error}`);
+  return landed.status === "confirmed";
 }
 
 /* —— Reading a package —— */
@@ -248,7 +271,7 @@ export async function revoke(me: User, id: unknown): Promise<void> {
 
 export async function sell(me: User, id: unknown): Promise<void> {
   await appSchema();
-  const rows = await sql("UPDATE bal_holdings SET status = 'selling' WHERE id = $1 AND owner = $2 AND status IN ('active','buying') RETURNING id", [id, me.name]);
+  const rows = await sql("UPDATE bal_holdings SET status = 'selling', paid = 0 WHERE id = $1 AND owner = $2 AND status IN ('active','buying') RETURNING id", [id, me.name]);
   if (!rows.length) throw new SocialError(404, "That package is not yours to sell, or is already being sold.");
   kick();
 }
@@ -308,7 +331,7 @@ export function kick(): void {
 
 export function startBalancer(): void {
   setInterval(kick, 60_000).unref();
-  setTimeout(kick, 5_000).unref();
+  setTimeout(() => void reopenLeftovers().catch((err) => console.warn("[balancer] leftovers:", (err as Error)?.message ?? err)).finally(kick), 5_000).unref();
 }
 
 async function work(): Promise<void> {
@@ -393,7 +416,7 @@ async function rebalance(h: Holding, b: Basket): Promise<void> {
     if (extra <= MIN_TRADE) continue;
     const units = BigInt(Math.floor((Number(p.amount) * extra) / p.value));
     if (units <= 0n) continue;
-    await swapIn(h, p.mint, USDC_MINT, units);
+    await swapIn(h, p.mint, USDC_MINT, units, extra);
     sold.push(`${usd(extra)} ${p.symbol}`);
   }
   const mid = await valueOf(h, b);
@@ -419,27 +442,69 @@ async function rebalance(h: Holding, b: Basket): Promise<void> {
   }
 }
 
-/** Everything back to USDC, and the USDC and SOL back to the owner's main wallet. */
+/**
+ * Everything back to USDC, and the USDC and SOL back to the owner's main
+ * wallet. Safe to repeat, and repeated each minute until it is done: every
+ * swap and send must land before the next step reads balances, every sale
+ * must fetch close to market value, and the package closes only once
+ * nothing of value is left in it.
+ */
 async function liquidate(h: Holding, b: Basket): Promise<void> {
   if (!h.owner) throw new Error("no owner to pay out to");
   const owner = await getUser(h.owner);
   if (!owner) throw new Error("owner is gone");
   const v = await valueOf(h, b);
-  for (const p of v.parts) if (p.amount > 0n) await swapIn(h, p.mint, USDC_MINT, p.amount);
-  const phrase = openBasket(h.box);
+  for (const p of v.parts) if (p.amount > 0n && p.value >= DUST) await swapIn(h, p.mint, USDC_MINT, p.amount, p.value);
+  const left = await valueOf(h, b);
+  const unsold = left.parts.filter((p) => p.value >= DUST);
+  if (unsold.length) throw new Error(`still holds ${unsold.map((p) => `${usd(p.value)} ${p.symbol}`).join(", ")}; selling again next minute`);
+
   const usdcUnits = (await tokenBalances(h.address)).get(USDC_MINT)?.amount ?? 0n;
-  if (usdcUnits > 0n) await sendFor(h.address, phrase, { to: base58Decode(owner.address)!, mint: USDC_MINT, amount: usdcUnits });
+  if (usdcUnits > 0n) {
+    if (!(await sendOut(h, owner.address, USDC_MINT, usdcUnits))) throw new Error(`${usd(Number(usdcUnits) / 1e6)} USDC sent to the owner has not landed yet`);
+    await sql("UPDATE bal_holdings SET paid = paid + $2 WHERE id = $1", [h.id, Number(usdcUnits) / 1e6]);
+  }
   const sol = await lamports(h.address);
-  if (sol > 10_000n) await sendFor(h.address, phrase, { to: base58Decode(owner.address)!, mint: SOL_MINT, amount: sol - 5_000n });
-  const paid = Number(usdcUnits) / 1e6;
-  await sql("UPDATE bal_holdings SET status = 'closed', value = $2, value_at = $3, note = NULL WHERE id = $1", [h.id, paid, Date.now()]);
-  const pnl = paid - h.deposited;
+  if (sol > 10_000n) await sendOut(h, owner.address, SOL_MINT, sol - 5_000n).catch((err) => console.warn(`[balancer] ${h.id} SOL back:`, (err as Error)?.message));
+
+  const [row] = await sql<{ paid: number | null }>(
+    "UPDATE bal_holdings SET status = 'closed', value = COALESCE(paid, $2), value_at = $3, note = NULL WHERE id = $1 RETURNING paid::float8 AS paid",
+    [h.id, Number(usdcUnits) / 1e6, Date.now()],
+  );
+  const sent = Number(usdcUnits) / 1e6;
+  const total = row?.paid;
+  const pnl = total == null ? null : total - h.deposited;
   await notify(owner.name, {
     app: "packages",
     title: `${b.name} package sold`,
-    body: `${usd(paid)} USDC is back in your wallet (${pnl >= 0 ? "+" : "−"}${usd(Math.abs(pnl))} on ${usd(h.deposited)}).`,
+    body:
+      pnl == null
+        ? `${usd(sent)} USDC is back in your wallet.`
+        : `${usd(total!)} USDC is back in your wallet (${pnl >= 0 ? "+" : "−"}${usd(Math.abs(pnl))} on ${usd(h.deposited)}).`,
     url: "/wallet",
   });
+}
+
+/**
+ * Packages a sale closed while money was still in them (sales before every
+ * swap and send had to land): open them for selling again, so the worker
+ * pays the rest out to the owner.
+ */
+async function reopenLeftovers(): Promise<void> {
+  await appSchema();
+  const closed = await sql<Holding>(`SELECT ${COLS} FROM bal_holdings WHERE status = 'closed' AND owner IS NOT NULL AND value_at > $1`, [Date.now() - 60 * 86_400_000]);
+  for (const h of closed) {
+    const b = basketById(h.basket);
+    if (!b) continue;
+    try {
+      const v = await valueOf(h, b);
+      if (v.total < 1) continue;
+      console.warn(`[balancer] ${h.id} closed with ${usd(v.total)} still in it; selling again`);
+      await sql("UPDATE bal_holdings SET status = 'selling', paid = NULL, note = $2 WHERE id = $1 AND status = 'closed'", [h.id, `Reopened: ${usd(v.total)} was left in it after the sale.`]);
+    } catch (err) {
+      console.warn(`[balancer] ${h.id} leftover check:`, (err as Error)?.message ?? err);
+    }
+  }
 }
 
 export { BASKETS };

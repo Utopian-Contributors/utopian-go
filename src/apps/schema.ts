@@ -136,6 +136,9 @@ CREATE TABLE IF NOT EXISTS pkg_defaults (
 -- The shares a buyer chose (fractions, one per asset); null for equal parts.
 ALTER TABLE bal_holdings ADD COLUMN IF NOT EXISTS weights jsonb;
 CREATE INDEX IF NOT EXISTS bal_holdings_from ON bal_holdings (gift_from);
+-- USDC a sale has paid out so far, confirmed on chain; null where a sale
+-- predates it (or was reopened), so its total is not known.
+ALTER TABLE bal_holdings ADD COLUMN IF NOT EXISTS paid numeric;
 `;
 
 let ready: Promise<void> | null = null;
