@@ -932,25 +932,191 @@ body.hist #wl-al {
   }
 }
 
-/* Add money's tabs, in its head: the chart window's segmented buttons. */
-.ap-tabs {
+/* Swap coins: one rounded field, the coin as a pill on the left, the
+   amount big on the right, and Max; it rings blue while the amount has focus. */
+.ap-amt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 10px 10px;
+  border: 2px solid transparent;
+  border-radius: 20px;
+  background: rgb(127 127 127 / 0.1);
+}
+
+.ap-amt:focus-within {
+  border-color: #3b82f6;
+}
+
+.ap-pill-coin {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.7);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  color: inherit;
+  font: 650 17px var(--ff, system-ui);
+  cursor: pointer;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ap-pill-coin {
+    background: rgb(255 255 255 / 0.12);
+  }
+}
+
+.ap-pill-coin:active {
+  scale: 0.97;
+}
+
+.ap-chev {
+  width: 8px;
+  height: 8px;
+  margin: -4px 2px 0 4px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  opacity: 0.55;
+  rotate: 45deg;
+}
+
+.ap-amt-in {
+  flex: 1;
+  width: 0;
   min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: 650 28px var(--ff, system-ui);
+  text-align: right;
 }
 
-/* Swap coins: the coin, the amount and Max on one row. */
-.ap-coin {
-  width: auto;
+.ap-max {
   flex: none;
-  font-weight: 650;
-}
-
-.ap-row .ap-link {
-  flex: none;
+  padding: 0;
   border: 0;
   background: none;
   color: #3b82f6;
-  font: 600 16px var(--ff, system-ui);
+  font: 600 17px var(--ff, system-ui);
   cursor: pointer;
+}
+
+.ap-cl {
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+span.ap-cl {
+  display: grid;
+  place-items: center;
+}
+
+.ap-amt span.ap-cl {
+  width: 28px;
+  height: 28px;
+}
+
+/* "Pay with": the coins as an inset grouped list, iOS's, in the dialog (js/ui.js). */
+.ap-pick {
+  display: grid;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--ios-group, rgb(255 255 255));
+}
+
+@media (prefers-color-scheme: dark) {
+  .ap-pick {
+    background: rgb(44 44 46);
+  }
+}
+
+.ap-pick-r {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* iOS's separator: a hairline from under the name to the edge. */
+.ap-pick-r {
+  position: relative;
+}
+
+.ap-pick-r + .ap-pick-r::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 74px;
+  border-top: 0.5px solid rgb(127 127 127 / 0.35);
+}
+
+.ap-pick-r:active {
+  background: rgb(127 127 127 / 0.14);
+}
+
+.ap-pick-r .ap-cl {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.ap-pick-n,
+.ap-pick-v {
+  display: grid;
+  gap: 2px;
+}
+
+.ap-pick-n {
+  flex: 1;
+  min-width: 0;
+}
+
+.ap-pick-v {
+  justify-items: end;
+}
+
+.ap-pick-n strong,
+.ap-pick-v strong {
+  font-size: 17px;
+}
+
+.ap-pick-n span,
+.ap-pick-v span {
+  font-size: 15px;
+  opacity: 0.6;
+}
+
+.ap-pick-n span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ap-pick-ok {
+  flex: none;
+  width: 7px;
+  height: 13px;
+  margin: -4px 4px 0 6px;
+  border: solid #3b82f6;
+  border-width: 0 2.5px 2.5px 0;
+  rotate: 45deg;
+  visibility: hidden;
+}
+
+.ap-pick-r[aria-selected="true"] .ap-pick-ok {
+  visibility: visible;
 }
 
 /* Your account: four figures in a two-by-two grid. */
@@ -1015,7 +1181,117 @@ body.hist #wl-al {
   display: none !important;
 }
 
+/* Two tabs of one width, each wide enough for "Swap coins". */
+.ap-tabs {
+  display: grid;
+  flex: 0 1 240px;
+  grid-template-columns: 1fr 1fr;
+  min-width: 0;
+  margin: 0;
+}
+
 .ap-tabs button {
-  padding-inline: 14px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+
+/* The sheet "Pay with" opens in (cow.js sheet): iOS's grouped background,
+   rounded, a round × at the top right; on a phone it rises from the bottom. */
+.ap-sheet {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(80vh, 640px);
+  padding: 20px 20px 24px;
+  border: 0;
+  border-radius: 28px;
+  background: #f2f2f7;
+  color: #000;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.25);
+  font-family: var(--ff, system-ui);
+}
+
+.ap-sheet::backdrop {
+  background: rgb(0 0 0 / 0.3);
+  backdrop-filter: blur(2px);
+}
+
+.ap-sheet[open] {
+  animation: ap-sheet-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes ap-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.98);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .ap-sheet {
+    background: #1c1c1e;
+    color: #fff;
+  }
+}
+
+@media (max-width: 560px) {
+  .ap-sheet {
+    width: 100vw;
+    max-width: none;
+    margin: auto 0 0;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+    border-radius: 28px 28px 0 0;
+  }
+}
+
+.ap-sheet-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.ap-sheet-h h3 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ap-sheet-x {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(120 120 128 / 0.16);
+  cursor: pointer;
+}
+
+.ap-sheet-x::before,
+.ap-sheet-x::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 15px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgb(60 60 67 / 0.6);
+  translate: -50% -50%;
+  rotate: 45deg;
+}
+
+.ap-sheet-x::after {
+  rotate: -45deg;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ap-sheet-x::before,
+  .ap-sheet-x::after {
+    background: rgb(235 235 245 / 0.6);
+  }
+}
+
+.ap-head:has(.ap-tabs) h3 {
   white-space: nowrap;
 }

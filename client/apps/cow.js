@@ -370,10 +370,43 @@ function toUnits(/** @type {string} */ text, /** @type {number} */ decimals) {
   return BigInt((whole || "0") + frac.slice(0, decimals).padEnd(decimals, "0")).toString();
 }
 
-/** The Swap coins tab: a coin, an amount (Max keeps SOL back for fees), and its swap into USDC. */
+/** A coin's logo, served from here (src/server.ts /icon/:mint); its first letter on a disc when there is none. */
+function coinLogo(/** @type {{ mint: string, symbol: string }} */ c, size = 32) {
+  const img = el("img", { class: "ap-cl", src: `/icon/${encodeURIComponent(c.mint)}`, alt: "", width: size, height: size, decoding: "async" });
+  img.addEventListener("error", () => img.replaceWith(el("span", { class: "ap-cl ap-tk-coin", text: c.symbol.slice(0, 1) })), { once: true });
+  return img;
+}
+
+/**
+ * An iOS sheet: a native <dialog>, modal, with its title and a round ×; the
+ * backdrop, Escape and × close it, and closing takes it off the page. A
+ * bottom sheet on a phone (apps.css .ap-sheet).
+ */
+function sheet(/** @type {string} */ title) {
+  const body = el("div", { class: "ap-sheet-b" });
+  const d = /** @type {HTMLDialogElement} */ (
+    el(
+      "dialog",
+      { class: "ap-sheet", "aria-label": title },
+      el("div", { class: "ap-sheet-h" }, el("h3", { text: title }), el("button", { class: "ap-sheet-x", type: "button", "aria-label": "Close", onclick: () => d.close() })),
+      body,
+    )
+  );
+  d.addEventListener("click", (e) => e.target === d && d.close());
+  d.addEventListener("close", () => d.remove());
+  return { body, close: () => d.close(), open: () => (document.body.append(d), d.showModal()) };
+}
+
+const amountText = (/** @type {number} */ n) => n.toLocaleString("en-US", { maximumFractionDigits: n < 1 ? 4 : 2 });
+
+/**
+ * The Swap coins tab: the coin as a pill in the amount field (a tap opens
+ * "Pay with", an iOS sheet of the wallet's coins), the amount with Max (SOL
+ * keeps solKeep back for fees), and its swap into USDC.
+ */
 async function fillSwap(/** @type {HTMLElement} */ pane, /** @type {{ onChange?: () => void }} */ ctx) {
   pane.replaceChildren(el("p", { class: "ap-dim", text: "Loading your coins…" }));
-  /** @type {{ coins: { mint: string, symbol: string, decimals: number, amount: number, usd: number }[], feeBps: number, solKeep: number }} */
+  /** @type {{ coins: { mint: string, symbol: string, name: string, decimals: number, amount: number, usd: number }[], feeBps: number, solKeep: number }} */
   let data;
   try {
     data = await get("/cow/coins");
@@ -386,28 +419,51 @@ async function fillSwap(/** @type {HTMLElement} */ pane, /** @type {{ onChange?:
     pane.replaceChildren(el("p", { class: "ap-dim", text: "Your wallet holds no coins to swap. Add SOL or USDC to your wallet first." }));
     return;
   }
-  const sel = /** @type {HTMLSelectElement} */ (el("select", { class: "ap-in ap-coin", "aria-label": "Coin to swap" }, ...list.map((c, i) => el("option", { value: String(i), text: c.symbol }))));
-  const amount = /** @type {HTMLInputElement} */ (el("input", { class: "ap-in", type: "text", inputmode: "decimal", placeholder: "0", "aria-label": "Amount to swap" }));
-  const max = el("button", { class: "ap-link", type: "button", text: "Max" });
+  let at = 0;
+  const coin = () => list[at];
+  const pill = el("button", { class: "ap-pill-coin", type: "button", "aria-haspopup": "dialog" });
+  const amount = /** @type {HTMLInputElement} */ (el("input", { class: "ap-amt-in", type: "text", inputmode: "decimal", placeholder: "0", autocomplete: "off", "aria-label": "Amount to swap" }));
+  const max = el("button", { class: "ap-max", type: "button", text: "Max" });
   const fine = el("p", { class: "ap-fine" });
   const go = /** @type {HTMLButtonElement} */ (el("button", { class: "ap-btn", type: "button", text: "Swap to USDC" }));
   const note = noteLine();
-  const coin = () => list[Number(sel.value)];
   /** How much of the coin a swap may spend: all of it, but SOL keeps solKeep back. */
   const spendable = (/** @type {typeof list[number]} */ c) => Math.max(0, c.mint === SOL ? c.amount - data.solKeep : c.amount);
   const paint = () => {
     const c = coin();
+    pill.replaceChildren(coinLogo(c, 28), el("span", { text: c.symbol }), el("span", { class: "ap-chev", "aria-hidden": "true" }));
+    pill.setAttribute("aria-label", `Pay with ${c.symbol}. Change`);
     fine.textContent = `Balance ${c.amount.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${c.symbol} · ${dollars(c.usd)}. ${data.feeBps > 0 ? `Our fee is ${(data.feeBps / 100).toFixed(2)} %, taken in USDC.` : ""}${c.mint === SOL ? ` ${data.solKeep} SOL stays for fees.` : ""}`;
     go.disabled = !(Number(amount.value.replace(",", ".")) > 0);
   };
-  sel.addEventListener("change", () => {
-    amount.value = "";
-    paint();
+  pill.addEventListener("click", async () => {
+    const d = sheet("Pay with");
+    const rows = el("div", { class: "ap-pick", role: "listbox", "aria-label": "Coins" });
+    list.forEach((c, i) => {
+      const row = el(
+        "button",
+        { class: "ap-pick-r", type: "button", role: "option", "aria-selected": String(i === at) },
+        coinLogo(c, 44),
+        el("span", { class: "ap-pick-n" }, el("strong", { text: c.symbol }), el("span", { text: c.name })),
+        el("span", { class: "ap-pick-v" }, el("strong", { text: amountText(c.amount) }), el("span", { text: dollars(c.usd) })),
+        el("span", { class: "ap-pick-ok", "aria-hidden": "true" }),
+      );
+      row.addEventListener("click", () => {
+        if (at !== i) amount.value = "";
+        at = i;
+        paint();
+        d.close();
+      });
+      rows.append(row);
+    });
+    d.body.append(rows);
+    d.open();
   });
   amount.addEventListener("input", paint);
   max.addEventListener("click", () => {
     const c = coin();
-    amount.value = String(Math.floor(spendable(c) * 10 ** Math.min(c.decimals, 6)) / 10 ** Math.min(c.decimals, 6));
+    const dp = Math.min(c.decimals, 6);
+    amount.value = String(Math.floor(spendable(c) * 10 ** dp) / 10 ** dp);
     paint();
   });
   go.addEventListener("click", async () => {
@@ -432,7 +488,7 @@ async function fillSwap(/** @type {HTMLElement} */ pane, /** @type {{ onChange?:
     }
   });
   paint();
-  pane.replaceChildren(el("div", { class: "ap-row" }, sel, amount, max), fine, el("div", { class: "ap-acts" }, go), note.node);
+  pane.replaceChildren(el("label", { class: "ap-amt" }, pill, amount, max), fine, el("div", { class: "ap-acts" }, go), note.node);
 }
 
 const SOL = "So11111111111111111111111111111111111111112";

@@ -247,9 +247,9 @@ const MIN_COIN_USD = 0.5;
 /** What the wallet holds besides USDC, by value, that a swap could turn into USDC. */
 export async function coins(me: User) {
   const [sol, held] = await Promise.all([lamports(me.address), tokenBalances(me.address)]);
-  const out: { mint: string; symbol: string; decimals: number; amount: number; usd: number }[] = [];
+  const out: { mint: string; symbol: string; name: string; decimals: number; amount: number; usd: number }[] = [];
   const solRec = tokenByMint(SOL_MINT);
-  out.push({ mint: SOL_MINT, symbol: "SOL", decimals: 9, amount: Number(sol) / 1e9, usd: (Number(sol) / 1e9) * (solRec?.price ?? 0) });
+  out.push({ mint: SOL_MINT, symbol: "SOL", name: "Solana", decimals: 9, amount: Number(sol) / 1e9, usd: (Number(sol) / 1e9) * (solRec?.price ?? 0) });
   for (const [mint, b] of held) {
     if (mint === USDC_MINT || mint === SOL_MINT || b.amount === 0n) continue;
     const rec = tokenByMint(mint);
@@ -257,7 +257,7 @@ export async function coins(me: User) {
     const amount = Number(b.amount) / 10 ** b.decimals;
     const usd = amount * rec.price;
     if (usd < MIN_COIN_USD) continue;
-    out.push({ mint, symbol: rec.symbol, decimals: b.decimals, amount, usd });
+    out.push({ mint, symbol: rec.symbol, name: rec.name, decimals: b.decimals, amount, usd });
   }
   out.sort((a, b) => (a.mint === SOL_MINT ? -1 : b.mint === SOL_MINT ? 1 : b.usd - a.usd));
   return { coins: out, feeBps: JUP_FEE_BPS, solKeep: SOL_KEEP };
