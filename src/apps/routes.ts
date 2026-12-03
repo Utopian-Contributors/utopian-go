@@ -327,6 +327,36 @@ export function mountApps(r: Router, h: Helpers): void {
     }),
   );
   r.post("/apps/cow/options", ...options("cow"));
+  // Coins in the wallet to swap into USDC before a deposit, a quote, and the swap (after a fresh passkey).
+  r.get(
+    "/apps/cow/coins",
+    requireAuth,
+    readLimit,
+    wrap(async (_req, res) => {
+      res.json(await cow.coins(requireUser(res)));
+    }),
+  );
+  r.get(
+    "/apps/cow/swap/quote",
+    requireAuth,
+    readLimit,
+    wrap(async (req, res) => {
+      requireUser(res);
+      res.json(await cow.swapQuote(req.query.mint, req.query.amount));
+    }),
+  );
+  r.post(
+    "/apps/cow/swap",
+    requireAuth,
+    payLimit,
+    readJson,
+    wrap(async (req, res) => {
+      assertSameOrigin(req);
+      const me = requireUser(res);
+      await stepUp(req, me, "cow", "this swap");
+      res.json(await cow.swapToUsdc(me, req.body?.mint, req.body?.amount, req.body?.quotedOut));
+    }),
+  );
   r.post(
     "/apps/cow/deposit",
     requireAuth,

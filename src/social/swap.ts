@@ -198,6 +198,20 @@ function feeAccount(input: string, output: string): string {
 }
 
 /**
+ * What `amount` of `input` buys of `output` now, fee taken, as swapFor would
+ * quote it: the figure a person reviews and swapFor's `quotedOut` holds it to.
+ */
+export async function quoteOut(input: string, output: string, amount: string, slippageBps: number): Promise<string> {
+  const fee = feeAccount(input, output);
+  const q = new URLSearchParams({ inputMint: input, outputMint: output, amount, slippageBps: String(slippageBps), instructionVersion: "V2" });
+  if (fee) q.set("platformFeeBps", String(JUP_FEE_BPS));
+  const quote = await jupiter(`${JUP_SWAP_ENDPOINT}/quote?${q}`, { headers: { Accept: "application/json" } });
+  const out = String(quote.outAmount ?? "");
+  if (!/^\d{1,30}$/.test(out) || out === "0") throw new SocialError(502, "No route for this trade.");
+  return out;
+}
+
+/**
  * The least the reviewed trade promised: what the person saw, less the
  * slippage they accepted. Nothing the server sends may pay out below it.
  */

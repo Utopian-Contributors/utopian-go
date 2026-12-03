@@ -8,7 +8,10 @@ import { appSchema } from "../schema";
 import { usdcOf } from "../balancer";
 import { TREASURY_WALLET } from "../../config";
 import { sendInstructions } from "../../social/send";
-import { USDC_MINT, sendIxs } from "../chain";
+import { USDC_MINT, lamports, sendIxs, tokenBalances } from "../chain";
+import { tokenByMint } from "../../lib/tokens/store";
+import { JUP_FEE_BPS } from "../../config";
+import { quoteOut, swapFor } from "../../social/swap";
 import * as phx from "./phoenix";
 import { type Call, type Outcome } from "./signals";
 import { type Trade, marked } from "./record";
@@ -218,7 +221,69 @@ export async function myCow(me: User) {
     exposure,
     positions,
     usdc: await usdcOf(me.address).catch(() => 0),
+    // The account card: Phoenix's figure, what the bot may do there, and the rules it trades by.
+    onPhoenix: live?.exists ? live.equity : 0,
+    botTrades: !!row && !!live?.exists,
+    leverage: 5,
+    sharePct: SHARE * 100,
+    maxOpen: MAX_OPEN,
+    dayLossPct: DAY_LOSS * 100,
   };
+}
+
+/* —— Coins to swap into USDC before a deposit —— */
+
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+/** Slippage on a swap into USDC: half a percent, as the wallet's trade dialog takes. */
+const SWAP_SLIPPAGE_BPS = 50;
+/**
+ * SOL kept back from a swap of it all: Phoenix's account rent on a first
+ * deposit (about 0.028 SOL) and the network fees after it.
+ */
+export const SOL_KEEP = 0.04;
+/** Holdings worth less than this are not offered. */
+const MIN_COIN_USD = 0.5;
+
+/** What the wallet holds besides USDC, by value, that a swap could turn into USDC. */
+export async function coins(me: User) {
+  const [sol, held] = await Promise.all([lamports(me.address), tokenBalances(me.address)]);
+  const out: { mint: string; symbol: string; decimals: number; amount: number; usd: number }[] = [];
+  const solRec = tokenByMint(SOL_MINT);
+  out.push({ mint: SOL_MINT, symbol: "SOL", decimals: 9, amount: Number(sol) / 1e9, usd: (Number(sol) / 1e9) * (solRec?.price ?? 0) });
+  for (const [mint, b] of held) {
+    if (mint === USDC_MINT || mint === SOL_MINT || b.amount === 0n) continue;
+    const rec = tokenByMint(mint);
+    if (!rec?.price) continue;
+    const amount = Number(b.amount) / 10 ** b.decimals;
+    const usd = amount * rec.price;
+    if (usd < MIN_COIN_USD) continue;
+    out.push({ mint, symbol: rec.symbol, decimals: b.decimals, amount, usd });
+  }
+  out.sort((a, b) => (a.mint === SOL_MINT ? -1 : b.mint === SOL_MINT ? 1 : b.usd - a.usd));
+  return { coins: out, feeBps: JUP_FEE_BPS, solKeep: SOL_KEEP };
+}
+
+/** `amount` (base units) of `mint` in USDC base units now, fee taken. */
+export async function swapQuote(mint: unknown, amount: unknown): Promise<{ outAmount: string }> {
+  const { input, units } = swapInput(mint, amount);
+  return { outAmount: await quoteOut(input, USDC_MINT, units, SWAP_SLIPPAGE_BPS) };
+}
+
+/** Swap `amount` of `mint` into USDC in the person's wallet, no worse than the `quotedOut` they reviewed. */
+export async function swapToUsdc(me: User, mint: unknown, amount: unknown, quotedOut: unknown) {
+  const { input, units } = swapInput(mint, amount);
+  if (typeof quotedOut !== "string" || !/^\d{1,30}$/.test(quotedOut) || BigInt(quotedOut) <= 0n) throw new SocialError(400, "Review the swap first.");
+  if (!me.keyBox) throw new SocialError(409, "Log in with your password once to use this account.", { setup: true });
+  if (input === SOL_MINT && Number(await lamports(me.address)) - Number(units) < SOL_KEEP * 1e9) {
+    throw new SocialError(400, `Keep at least ${SOL_KEEP} SOL for Phoenix's account and network fees.`);
+  }
+  return swapFor(me.address, openForServer(me.keyBox), { input, output: USDC_MINT, amount: units, slippageBps: SWAP_SLIPPAGE_BPS, quotedOut: BigInt(quotedOut) });
+}
+
+function swapInput(mint: unknown, amount: unknown): { input: string; units: string } {
+  if (typeof mint !== "string" || !base58Decode(mint) || mint === USDC_MINT) throw new SocialError(400, "Pick a coin to swap.");
+  if (typeof amount !== "string" || !/^\d{1,20}$/.test(amount) || BigInt(amount) <= 0n) throw new SocialError(400, "Enter an amount.");
+  return { input: mint, units: amount };
 }
 
 /* —— What the person does (each after a passkey, checked by the route) —— */

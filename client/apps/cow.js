@@ -7,7 +7,7 @@ import { dirOf, lineChart } from "../js/chart.js";
 import { el } from "../js/dom.js";
 import { dollars, fiat, percent } from "../js/num.js";
 import { loginPath } from "../js/acct.js";
-import { ago, noteLine, post, reason, signed, tip, withPasskey } from "./kit.js";
+import { ago, get, noteLine, post, reason, signed, tip, withPasskey } from "./kit.js";
 
 const HOW = {
   tp3: "Last target",
@@ -35,6 +35,7 @@ export function cowView(record, mine, ctx) {
   const rows = live ? mine.open.map(vaultRow) : (record.paper.open ?? []);
   root.append(live ? vaultView(mine, ctx, ticks) : paperView(record.paper, ticks));
   const money = mine ? moneyView(mine, ctx) : signInView();
+  const acct = mine ? accountView(mine, ctx) : null;
   follow(root, rows, (marks) => {
     if (!(live ? repriceVault(mine, rows, marks) : reprice(record.paper, marks))) return;
     for (const t of ticks) t();
@@ -49,10 +50,10 @@ export function cowView(record, mine, ctx) {
   const history = live && mine.positions.length ? historyView(mine.positions) : null;
   const social = record.profile ? socialView(record) : null;
   if (!ctx.side) {
-    root.append(...(trades ? [money, trades, social] : [money, open, calls, history, social]).filter(Boolean));
+    root.append(...(trades ? [money, acct, trades, social] : [money, acct, open, calls, history, social]).filter(Boolean));
     return root;
   }
-  const left = trades ? [money, trades, social] : [money, open, calls, social];
+  const left = trades ? [money, acct, trades, social] : [money, acct, open, calls, social];
   const right = [...ctx.side.before, history, ...ctx.side.after];
   root.append(columns(left, right));
   return root;
@@ -64,21 +65,8 @@ export function columns(/** @type {(HTMLElement | null)[]} */ left, /** @type {(
   return el("div", { class: "ap-cols" }, stack(left), stack(right));
 }
 
-function vaultView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} */ ctx, /** @type {(() => void)[]} */ ticks) {
+function vaultView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} */ _ctx, /** @type {(() => void)[]} */ ticks) {
   const state = { on: "On", paused: "Paused", off: "Off" }[m.state] ?? m.state;
-  const toggle = el("button", { class: "ap-btn ap-quiet", type: "button", text: m.state === "on" ? "Pause" : "Turn on" });
-  const note = noteLine();
-  toggle.addEventListener("click", async () => {
-    toggle.disabled = true;
-    try {
-      if (m.state === "on") await post("/cow/state", { on: false });
-      else await withPasskey("cow", "/cow/state", { on: true });
-      ctx.onChange?.();
-    } catch (err) {
-      note.say(reason(err), true);
-      toggle.disabled = false;
-    }
-  });
   const fig = el("strong", { class: "ap-fig" });
   const pnl = el("span", {});
   const exp = el("strong", {});
@@ -107,9 +95,7 @@ function vaultView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} *
         el("div", {}, el("span", { text: "Put in" }), el("strong", { text: fiat(m.deposited - m.withdrawn) })),
       ),
     ),
-    el("p", { class: "ap-dim", text: `${dollars(m.deposited - m.withdrawn)} in, after withdrawals. ${m.state === "paused" ? "Paused after a hard day: open positions keep their stops; no new calls until you turn it back on." : ""}` }),
-    toggle,
-    note.node,
+    el("p", { class: "ap-dim", text: `${dollars(m.deposited - m.withdrawn)} in, after withdrawals.` }),
   );
 }
 
@@ -322,39 +308,196 @@ function signInView() {
   );
 }
 
+/**
+ * Add money: USDC from the wallet into the vault, or, on the other tab, a
+ * coin the wallet holds swapped into USDC first (src/apps/cow/engine.ts
+ * coins, swapToUsdc), each after a passkey.
+ */
 function moneyView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} */ ctx) {
+  const tabs = el("div", { class: "pc-r ap-win ap-tabs", role: "group", "aria-label": "Add money with" });
+  const usdcPane = depositPane(m, ctx);
+  const swapPane = el("div", { class: "ap-form", hidden: true });
+  let loaded = false;
+  const pick = (/** @type {"usdc" | "swap"} */ key) => {
+    for (const b of tabs.children) b.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (b).dataset.k === key));
+    usdcPane.hidden = key !== "usdc";
+    swapPane.hidden = key !== "swap";
+    if (key === "swap" && !loaded) {
+      loaded = true;
+      void fillSwap(swapPane, ctx);
+    }
+  };
+  tabs.append(
+    el("button", { type: "button", text: "USDC", "data-k": "usdc", "aria-pressed": "true", onclick: () => pick("usdc") }),
+    el("button", { type: "button", text: "Swap coins", "data-k": "swap", "aria-pressed": "false", onclick: () => pick("swap") }),
+  );
+  return el("section", { class: "ap-card" }, el("div", { class: "ap-head" }, el("h3", { text: "Add money" }), tabs), usdcPane, swapPane);
+}
+
+function depositPane(/** @type {any} */ m, /** @type {{ onChange?: () => void }} */ ctx) {
   const amount = el("input", { class: "ap-in", type: "number", inputmode: "decimal", min: "20", step: "1", value: "100", "aria-label": "Amount in USD" });
-  const dep = el("button", { class: "ap-btn", type: "button", text: "Deposit" });
-  const wd = el("button", { class: "ap-btn ap-quiet", type: "button", text: "Withdraw" });
-  const all = el("button", { class: "ap-btn ap-quiet", type: "button", text: "Withdraw all" });
+  const dep = /** @type {HTMLButtonElement} */ (el("button", { class: "ap-btn", type: "button", text: "Deposit" }));
   const note = noteLine();
-  const run = async (/** @type {HTMLButtonElement} */ b, /** @type {string} */ path, /** @type {object} */ body, /** @type {string} */ done) => {
-    for (const x of [dep, wd, all]) /** @type {HTMLButtonElement} */ (x).disabled = true;
+  dep.addEventListener("click", async () => {
+    dep.disabled = true;
     note.say("Confirm with your passkey…");
     try {
-      await withPasskey("cow", path, body);
+      await withPasskey("cow", "/cow/deposit", { amount: Number(amount.value) });
+      note.say("Deposited. Cow Trader takes the next call.");
+      ctx.onChange?.();
+    } catch (err) {
+      note.say(reason(err), true);
+    } finally {
+      dep.disabled = false;
+    }
+  });
+  const has = m.state !== "none";
+  return el(
+    "div",
+    { class: "ap-form" },
+    el("div", { class: "ap-row" }, el("span", { class: "ap-cur", text: "$" }), amount),
+    el("p", { class: "ap-fine", text: `Your wallet has ${dollars(m.usdc)} USDC. ${has ? "" : "The first deposit also opens your Phoenix account, which takes about 0.03 SOL. "}Each call takes a fifth of the vault at the call's leverage (5x so far), with its stop and last target on chain.` }),
+    el("div", { class: "ap-acts" }, dep),
+    note.node,
+  );
+}
+
+/** A decimal string in a token's base units, without floating point; "" when it is not a number. */
+function toUnits(/** @type {string} */ text, /** @type {number} */ decimals) {
+  const t = text.trim().replace(",", ".");
+  if (!/^\d*\.?\d*$/.test(t) || t === "" || t === ".") return "";
+  const [whole, frac = ""] = t.split(".");
+  return BigInt((whole || "0") + frac.slice(0, decimals).padEnd(decimals, "0")).toString();
+}
+
+/** The Swap coins tab: a coin, an amount (Max keeps SOL back for fees), and its swap into USDC. */
+async function fillSwap(/** @type {HTMLElement} */ pane, /** @type {{ onChange?: () => void }} */ ctx) {
+  pane.replaceChildren(el("p", { class: "ap-dim", text: "Loading your coins…" }));
+  /** @type {{ coins: { mint: string, symbol: string, decimals: number, amount: number, usd: number }[], feeBps: number, solKeep: number }} */
+  let data;
+  try {
+    data = await get("/cow/coins");
+  } catch (err) {
+    pane.replaceChildren(el("p", { class: "ap-note bad", text: reason(err) }));
+    return;
+  }
+  const list = data.coins.filter((c) => c.amount > 0);
+  if (!list.length) {
+    pane.replaceChildren(el("p", { class: "ap-dim", text: "Your wallet holds no coins to swap. Add SOL or USDC to your wallet first." }));
+    return;
+  }
+  const sel = /** @type {HTMLSelectElement} */ (el("select", { class: "ap-in ap-coin", "aria-label": "Coin to swap" }, ...list.map((c, i) => el("option", { value: String(i), text: c.symbol }))));
+  const amount = /** @type {HTMLInputElement} */ (el("input", { class: "ap-in", type: "text", inputmode: "decimal", placeholder: "0", "aria-label": "Amount to swap" }));
+  const max = el("button", { class: "ap-link", type: "button", text: "Max" });
+  const fine = el("p", { class: "ap-fine" });
+  const go = /** @type {HTMLButtonElement} */ (el("button", { class: "ap-btn", type: "button", text: "Swap to USDC" }));
+  const note = noteLine();
+  const coin = () => list[Number(sel.value)];
+  /** How much of the coin a swap may spend: all of it, but SOL keeps solKeep back. */
+  const spendable = (/** @type {typeof list[number]} */ c) => Math.max(0, c.mint === SOL ? c.amount - data.solKeep : c.amount);
+  const paint = () => {
+    const c = coin();
+    fine.textContent = `Balance ${c.amount.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${c.symbol} · ${dollars(c.usd)}. ${data.feeBps > 0 ? `Our fee is ${(data.feeBps / 100).toFixed(2)} %, taken in USDC.` : ""}${c.mint === SOL ? ` ${data.solKeep} SOL stays for fees.` : ""}`;
+    go.disabled = !(Number(amount.value.replace(",", ".")) > 0);
+  };
+  sel.addEventListener("change", () => {
+    amount.value = "";
+    paint();
+  });
+  amount.addEventListener("input", paint);
+  max.addEventListener("click", () => {
+    const c = coin();
+    amount.value = String(Math.floor(spendable(c) * 10 ** Math.min(c.decimals, 6)) / 10 ** Math.min(c.decimals, 6));
+    paint();
+  });
+  go.addEventListener("click", async () => {
+    const c = coin();
+    const units = toUnits(amount.value, c.decimals);
+    if (!units || units === "0") return note.say("Enter an amount.", true);
+    if (Number(amount.value.replace(",", ".")) > spendable(c) + 1e-9) {
+      return note.say(c.mint === SOL ? `Keep ${data.solKeep} SOL for fees: swap at most ${spendable(c).toFixed(4)}.` : "That is more than your wallet holds.", true);
+    }
+    go.disabled = true;
+    note.say("Getting a price…");
+    try {
+      const q = await get(`/cow/swap/quote?mint=${encodeURIComponent(c.mint)}&amount=${units}`);
+      note.say(`You get about ${dollars(Number(q.outAmount) / 1e6)} USDC. Confirm with your passkey…`);
+      await withPasskey("cow", "/cow/swap", { mint: c.mint, amount: units, quotedOut: q.outAmount });
+      note.say("Swapped. The USDC is in your wallet: deposit it on the USDC tab.");
+      ctx.onChange?.();
+    } catch (err) {
+      note.say(reason(err), true);
+    } finally {
+      go.disabled = false;
+    }
+  });
+  paint();
+  pane.replaceChildren(el("div", { class: "ap-row" }, sel, amount, max), fine, el("div", { class: "ap-acts" }, go), note.node);
+}
+
+const SOL = "So11111111111111111111111111111111111111112";
+
+/**
+ * Your account: what the Phoenix account holds, what the bot may do there,
+ * the rules it trades by, and pausing, withdrawing and stopping.
+ */
+function accountView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} */ ctx) {
+  const has = m.state !== "none";
+  const label = { on: "Following", paused: "Paused", off: "Off" }[/** @type {string} */ (m.state)] ?? "Not started";
+  const note = noteLine();
+  /** Run a money route, each button off while it runs. */
+  const run = async (/** @type {string} */ path, /** @type {object} */ body, /** @type {string} */ done, passkey = true) => {
+    for (const b of acts.querySelectorAll("button")) /** @type {HTMLButtonElement} */ (b).disabled = true;
+    if (passkey) note.say("Confirm with your passkey…");
+    try {
+      if (passkey) await withPasskey("cow", path, body);
+      else await post(path, body);
       note.say(done);
       ctx.onChange?.();
     } catch (err) {
       note.say(reason(err), true);
     } finally {
-      for (const x of [dep, wd, all]) /** @type {HTMLButtonElement} */ (x).disabled = false;
+      for (const b of acts.querySelectorAll("button")) /** @type {HTMLButtonElement} */ (b).disabled = false;
     }
   };
-  dep.addEventListener("click", () => run(dep, "/cow/deposit", { amount: Number(amount.value) }, "Deposited. Cow Trader takes the next call."));
-  wd.addEventListener("click", () => run(wd, "/cow/withdraw", { amount: Number(amount.value) }, "Withdrawn to your wallet."));
-  all.addEventListener("click", () => {
-    if (!confirm("Close every open position at market and withdraw everything?")) return;
-    run(all, "/cow/withdraw", { amount: "all" }, "Closed and withdrawn to your wallet.");
-  });
-  const has = m.state !== "none";
+  const acts = el("div", { class: "ap-acts" });
+  // Withdraw opens a row for the amount under the buttons.
+  const amount = /** @type {HTMLInputElement} */ (el("input", { class: "ap-in", type: "number", inputmode: "decimal", min: "1", step: "1", placeholder: "0", "aria-label": "Amount to withdraw in USD" }));
+  const wdGo = el("button", { class: "ap-btn", type: "button", text: "Withdraw", onclick: () => run("/cow/withdraw", { amount: Number(amount.value) }, "Withdrawn to your wallet.") });
+  const wdRow = el("div", { class: "ap-form", hidden: true }, el("div", { class: "ap-row" }, el("span", { class: "ap-cur", text: "$" }), amount, wdGo), el("p", { class: "ap-fine", text: `${dollars(m.withdrawable)} can be withdrawn now; the rest is holding open positions.` }));
+  if (has) {
+    acts.append(
+      m.state === "on"
+        ? el("button", { class: "ap-btn ap-tint", type: "button", text: "Pause", onclick: () => run("/cow/state", { on: false }, "Paused: no new calls. Open positions keep their stops.", false) })
+        : el("button", { class: "ap-btn ap-tint", type: "button", text: "Turn on", onclick: () => run("/cow/state", { on: true }, "On: Cow Trader takes the next call.") }),
+      el("button", { class: "ap-btn ap-quiet", type: "button", text: "Withdraw", onclick: () => ((wdRow.hidden = !wdRow.hidden), wdRow.hidden || amount.focus()) }),
+      el("button", {
+        class: "ap-btn ap-stop",
+        type: "button",
+        text: "Stop",
+        onclick: () => {
+          if (!confirm("Close every open position at market and withdraw everything to your wallet?")) return;
+          void run("/cow/withdraw", { amount: "all" }, "Closed and withdrawn to your wallet.");
+        },
+      }),
+    );
+  }
   return el(
     "section",
     { class: "ap-card" },
-    el("h3", { text: has ? "Deposit or withdraw" : "Deposit" }),
-    el("div", { class: "ap-row" }, el("span", { class: "ap-cur", text: "$" }), amount),
-    el("p", { class: "ap-fine", text: `Your wallet has ${dollars(m.usdc)} USDC. ${has ? `${dollars(m.withdrawable)} can be withdrawn now; the rest is holding open positions.` : "Each call takes a fifth of the vault at the call's leverage (5x so far), with its stop and last target on chain."}` }),
-    el("div", { class: "ap-acts" }, dep, ...(has ? [wd, all] : [])),
+    el("div", { class: "ap-head" }, el("h3", { text: "Your account" }), el("span", { class: `ap-pill ap-${m.state === "on" ? "on" : m.state}`, text: label })),
+    el(
+      "div",
+      { class: "ap-grid" },
+      el("div", {}, el("span", { text: "Value on Phoenix" }), el("strong", { text: dollars(m.onPhoenix ?? 0) })),
+      el("div", {}, el("span", { text: "Cow Trader's permission" }), el("strong", { class: m.botTrades ? "ap-ok" : "", text: m.botTrades ? "Trade only" : "Not yet" })),
+      el("div", {}, el("span", { text: "Leverage · share" }), el("strong", { text: `${m.leverage}× · ${m.sharePct}% a call` })),
+      el("div", {}, el("span", { text: "Daily loss limit" }), el("strong", { text: `${m.dayLossPct}%` })),
+    ),
+    el("p", { class: "ap-safe", text: has ? "Cow Trader's key can place and cancel trades on your account. It cannot withdraw: only your wallet can." : "Your first deposit opens a Phoenix account owned by your wallet and lets Cow Trader's key place and cancel trades on it. It can never withdraw: only your wallet can." }),
+    m.state === "paused" ? el("p", { class: "ap-warn", text: `Paused after losing ${m.dayLossPct}% in a day. Open positions keep their stops; no new calls until you turn it back on.` }) : null,
+    has ? acts : null,
+    wdRow,
     note.node,
   );
 }

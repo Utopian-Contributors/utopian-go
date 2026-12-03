@@ -931,3 +931,91 @@ body.hist #wl-al {
     animation: none;
   }
 }
+
+/* Add money's tabs, in its head: the chart window's segmented buttons. */
+.ap-tabs {
+  min-width: 0;
+}
+
+/* Swap coins: the coin, the amount and Max on one row. */
+.ap-coin {
+  width: auto;
+  flex: none;
+  font-weight: 650;
+}
+
+.ap-row .ap-link {
+  flex: none;
+  border: 0;
+  background: none;
+  color: #3b82f6;
+  font: 600 16px var(--ff, system-ui);
+  cursor: pointer;
+}
+
+/* Your account: four figures in a two-by-two grid. */
+.ap-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ap-grid > div {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgb(127 127 127 / 0.1);
+}
+
+.ap-grid span {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+.ap-grid strong {
+  font-size: 17px;
+}
+
+.ap-ok {
+  color: #1f9d55;
+}
+
+.ap-safe,
+.ap-warn {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.ap-safe {
+  background: rgb(59 130 246 / 0.1);
+  color: #2b5fc7;
+}
+
+.ap-warn {
+  background: rgb(217 130 43 / 0.12);
+  color: #9a5a17;
+}
+
+.ap-btn.ap-tint {
+  background: rgb(59 130 246 / 0.12);
+  color: #2b6fe0;
+}
+
+.ap-btn.ap-stop {
+  background: rgb(229 72 77 / 0.12);
+  color: #d63a3f;
+}
+
+/* A pane a tab or a button hides stays hidden, whatever its display. */
+.ap-card [hidden] {
+  display: none !important;
+}
+
+.ap-tabs button {
+  padding-inline: 14px;
+  white-space: nowrap;
+}
