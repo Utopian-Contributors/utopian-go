@@ -178,3 +178,31 @@ test("Cow Trader's posts give the earnings and the portfolio, never the trade", 
   );
   assert.equal(postText(-50, 9_950, 10_000, since), "Closed a trade for −$50.00 (−0.5% of the portfolio). The portfolio is at $9,950.00, −0.5% since Oct 7.");
 });
+
+test("Mark's own calls and results, as @AskMarkAI_bot posts them", () => {
+  const call = parseSignal("short $ADA from 0.1453\nstop 0.1497 · targets 0.1431 / 0.1409 / 0.1380\n5x, 20% of the account\nafter tp1 the stop moves to just behind entry (0.5%)\naccount 17,681 · goal 110,000\ntracked to the end, win or loss");
+  assert.equal(call?.kind, "call");
+  if (call?.kind !== "call") return;
+  assert.deepEqual({ ...call, breakeven: Number(call.breakeven!.toFixed(6)) }, { kind: "call", symbol: "ADA", side: "short", leverage: 5, entry: 0.1453, stop: 0.1497, targets: [0.1431, 0.1409, 0.138], number: null, breakeven: 0.146027 });
+  const again = parseSignal("second go at $SUI short, from 0.6586\nstop 0.6783 · targets 0.6487 / 0.6388 / 0.6257\n5x, 20% of the account. after tp1 the stop moves to just behind entry\naccount 18,180 · goal 110,000");
+  assert.equal(again?.kind === "call" && `${again.symbol} ${again.side} ${again.entry} ${again.stop} ${again.targets.join("/")}`, "SUI short 0.6586 0.6783 0.6487/0.6388/0.6257");
+
+  assert.deepEqual(parseSignal("tp1 hit on $BNB short at 543.208\nopen profit at this level: +240 usd (+7.05% on margin)\nstill open, stop now at 554.237 (just behind the entry 551.480)"),
+    { kind: "update", symbol: "BNB", side: "short", outcome: { kind: "target", n: 1, stop: 554.237, pct: 7.05 } });
+  assert.deepEqual(parseSignal("stopped on $UNI short. part of the game.\n4.6151 to 4.7536\n-565 usd (-15.45% on margin)\naccount 17,116 · goal 110,000"),
+    { kind: "update", symbol: "UNI", side: "short", outcome: { kind: "closed", how: "stopped", pct: -15.45, exit: 4.7536 } });
+  assert.deepEqual(parseSignal("stopped just behind entry on $BNB short. the stop sat 0.5% behind entry after tp1\n551.480 to 554.237\n-100 usd (-2.95% on margin)"),
+    { kind: "update", symbol: "BNB", side: "short", outcome: { kind: "closed", how: "stopped_after_tp", pct: -2.95, exit: 554.237 } });
+  assert.deepEqual(parseSignal("closed in profit: tp3 done on $ADA short\n0.1487 to 0.1413\n+811 usd (+24.53% on margin)"),
+    { kind: "update", symbol: "ADA", side: "short", outcome: { kind: "closed", how: "tp3", pct: 24.53, exit: 0.1413 } });
+  assert.deepEqual(parseSignal("$ADA short closed by hand at market\n0.1417 to 0.1455\n-499 usd (-13.64% on margin)\ncut it before the stop. part of the game."),
+    { kind: "update", symbol: "ADA", side: "short", outcome: { kind: "closed", how: "timed", pct: -13.64, exit: 0.1455 } });
+
+  for (const chat of [
+    "A +244% whale just added to their $BTC short: $10.7M → $12.2M 🐋\n3 of 3 top whales short BTC, 0 long · nfa",
+    "A +1895% whale just closed a $3.4M $BTC short (entry 59,540) 🐋\ntop whales on BTC: 1 long vs 6 short · nfa",
+    "daily recap · 5 closed (3W/1L/1 flat) · day +$1,238\nopen: $UNI short, $SUI short, $LINK short, $ADA short\naccount $17,681 · goal $110,000",
+    "$UNI is sitting at 4.7114, trend still leaning down\n\nbull case: reclaim 4.7294, then 4.7668\nbear case: lose 4.6864, then 4.6670",
+    "watching $NEAR at 2.9325\n\nbull case: reclaim 2.9717, then 3.0658",
+  ]) assert.equal(parseSignal(chat), null, chat);
+});

@@ -134,9 +134,82 @@ function parseUpdate(text: string): Update | null {
   return null;
 }
 
+const N = String.raw`(\d[\d,]*(?:\.\d+)?)`;
+
+/**
+ * Mark's own form, as @AskMarkAI_bot posts it in the group:
+ *
+ *   short $ADA from 0.1453                     second go at $SUI short, from 0.6586
+ *   stop 0.1497 · targets 0.1431 / 0.1409 / 0.1380
+ *   5x, 20% of the account
+ *   after tp1 the stop moves to just behind entry (0.5%)
+ *
+ * Whale alerts, recaps and chart notes also name a coin and a side, but
+ * never "from", "stop" and "targets" together, so they never read as a call.
+ */
+function parseMarkCall(text: string): Call | null {
+  const head =
+    text.match(/^[^\n]*?\b(short|long)\s+\$([A-Z0-9]{2,12})\b[^\n]*?\bfrom\s+\$?(\d[\d,]*(?:\.\d+)?)/im) ??
+    text.match(/^[^\n]*?\$([A-Z0-9]{2,12})\s+(short|long)\b[^\n]*?\bfrom\s+\$?(\d[\d,]*(?:\.\d+)?)/im);
+  if (!head) return null;
+  const [sideWord, symbol] = /^(short|long)$/i.test(head[1]) ? [head[1], head[2]] : [head[2], head[1]];
+  const side: Side = sideWord.toLowerCase() === "short" ? "short" : "long";
+  const entry = num(head[3]);
+  const stop = num(text.match(new RegExp(String.raw`\bstop\s+\$?${N}`, "i"))?.[1]);
+  const list = text.match(/\btargets?[ \t]+([\d.,\/$ \t]+)/i)?.[1] ?? "";
+  const targets = list.split("/").map((t) => num(t.trim().replace(/^\$/, ""))).filter((t): t is number => t != null);
+  const leverage = Number(text.match(/\b(\d{1,2})x\b/i)?.[1] ?? 5);
+  if (entry == null || stop == null || entry <= 0 || stop <= 0 || !targets.length || targets.some((t) => !(t > 0))) return null;
+  const wins = (p: number) => (side === "short" ? p < entry : p > entry);
+  if (wins(stop) || !targets.every(wins)) return null;
+  if (!(leverage >= 1 && leverage <= 50)) return null;
+  // "after tp1 the stop moves to just behind entry (0.5%)": the stop then sits that far on the losing side.
+  let breakeven: number | null = null;
+  if (/stop moves to just behind (?:the )?entry/i.test(text)) {
+    const pct = Number(text.match(/just behind (?:the )?entry\s*\((\d+(?:\.\d+)?)%\)/i)?.[1] ?? 0.5);
+    breakeven = entry * (side === "short" ? 1 + pct / 100 : 1 - pct / 100);
+  }
+  return { kind: "call", symbol: symbol.toUpperCase(), side, leverage, entry, stop, targets, number: null, breakeven };
+}
+
+/**
+ * Mark's own results. They are not replies to the call, so the listener
+ * matches them to the last open call on the same coin and side.
+ *
+ *   tp1 hit on $BNB short at 543.208 … still open, stop now at 554.237 …
+ *   closed in profit: tp3 done on $ADA short / 0.1487 to 0.1413 / +811 usd (+24.53% on margin)
+ *   stopped on $UNI short. … 4.6151 to 4.7536 … (-15.45% on margin)
+ *   stopped just behind entry on $BNB short. the stop sat 0.5% behind entry after tp1
+ *   $ADA short closed by hand at market / 0.1417 to 0.1455
+ */
+function parseMarkUpdate(text: string): Update | null {
+  if (/whale|🐋|\brecap\b|bull case|bear case/i.test(text)) return null;
+  const coin = text.match(/\$([A-Z0-9]{2,12})\s+(short|long)\b/i);
+  if (!coin) return null;
+  const symbol = coin[1].toUpperCase();
+  const side: Side = coin[2].toLowerCase() === "short" ? "short" : "long";
+  const pct = num(text.match(/([+-]?\d+(?:\.\d+)?)%\s+on margin/i)?.[1]);
+  const exit = num(text.match(new RegExp(String.raw`${N}\s*(?:to|→)\s*${N}`, "i"))?.[2]);
+  const first = text.split("\n")[0];
+  const tp = first.match(/\btp([1-9])\s+(?:hit|reached|done)\b/i);
+  if (tp) {
+    const n = Number(tp[1]);
+    if (n >= 3) return { kind: "update", symbol, side, outcome: { kind: "closed", how: "tp3", pct, exit } };
+    const stop = num(text.match(new RegExp(String.raw`stop (?:now at|moves to|moved to)\s+\$?${N}`, "i"))?.[1]);
+    return { kind: "update", symbol, side, outcome: { kind: "target", n, stop, pct } };
+  }
+  if (/^\s*stopped\b/i.test(first)) {
+    const how = /behind (?:the )?entry|after tp\d/i.test(first) ? "stopped_after_tp" : "stopped";
+    return { kind: "update", symbol, side, outcome: { kind: "closed", how, pct, exit } };
+  }
+  if (/\bback at entry\b/i.test(first)) return { kind: "update", symbol, side, outcome: { kind: "closed", how: "breakeven", pct, exit } };
+  if (/\bclosed\b/i.test(first)) return { kind: "update", symbol, side, outcome: { kind: "closed", how: "timed", pct, exit } };
+  return null;
+}
+
 export function parseSignal(text: string | null | undefined): Signal | null {
   if (!text || text.length > 4000) return null;
-  return parseCall(text) ?? parseUpdate(text) ?? parseOldUpdate(text);
+  return parseCall(text) ?? parseUpdate(text) ?? parseOldUpdate(text) ?? parseMarkCall(text) ?? parseMarkUpdate(text);
 }
 
 /**

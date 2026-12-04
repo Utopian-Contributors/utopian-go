@@ -18,6 +18,12 @@ import { parseSignal } from "./signals";
  */
 
 const POLL_MS = 15_000;
+/** The only sender whose messages count: Mark's own bot in the group. Everyone else, the old channel included, is chat. */
+const CALLER = "askmarkai_bot";
+
+function fromMark(m: { sender?: { username?: string | null } | null }): boolean {
+  return m.sender?.username?.toLowerCase() === CALLER;
+}
 /** On first start, how far back to read, for the paper record. */
 const BACKFILL = 600;
 
@@ -28,16 +34,31 @@ export function listening(): boolean {
   return process.env.COW_LISTEN === "1" && !!process.env.TELEGRAM_SESSION && !!process.env.TELEGRAM_API_ID && !!process.env.TELEGRAM_API_HASH;
 }
 
-/** Keep one parsed message. A call is its own call_id; an update names the call it replies to. */
+/**
+ * Keep one parsed message. A call is its own call_id. An update names the
+ * call it replies to; Mark's own results are not replies, so they go to the
+ * last call on the same coin and side that has no close yet.
+ */
 export async function keep(m: { id: number; at: number; text: string; replyTo: number | null }): Promise<boolean> {
   const s = parseSignal(m.text);
   if (!s) return false;
-  if (s.kind === "update" && !m.replyTo) return false;
+  let callId: number | null = s.kind === "call" ? m.id : m.replyTo;
+  if (s.kind === "update" && !callId && s.side) {
+    const [c] = await sql<{ id: number }>(
+      `SELECT c.id FROM cow_signals c
+       WHERE c.kind = 'call' AND c.symbol = $1 AND c.body->>'side' = $2 AND c.id < $3
+         AND NOT EXISTS (SELECT 1 FROM cow_signals u WHERE u.call_id = c.id AND u.kind = 'closed')
+       ORDER BY c.id DESC LIMIT 1`,
+      [s.symbol, s.side, m.id],
+    );
+    callId = c?.id ?? null;
+  }
+  if (!callId) return false;
   const kind = s.kind === "call" ? "call" : s.outcome.kind === "target" ? "target" : "closed";
   const rows = await sql(
     `INSERT INTO cow_signals (id, at, kind, call_id, symbol, body) VALUES ($1,$2,$3,$4,$5,$6)
      ON CONFLICT (id) DO NOTHING RETURNING id`,
-    [m.id, m.at, kind, s.kind === "call" ? m.id : m.replyTo, s.symbol, JSON.stringify(s)],
+    [m.id, m.at, kind, callId, s.symbol, JSON.stringify(s)],
   );
   return rows.length > 0;
 }
@@ -67,7 +88,6 @@ async function connect(): Promise<any> {
 export async function backfill(): Promise<{ read: number; kept: number; from: number | null }> {
   await appSchema();
   const chat = Number(process.env.TELEGRAM_CHAT);
-  const sender = process.env.TELEGRAM_SENDER ? Number(process.env.TELEGRAM_SENDER) : null;
   const tg = await connect();
   try {
     const seen = new Map<number, { id: number; at: number; text: string; replyTo: number | null }>();
@@ -78,7 +98,7 @@ export async function backfill(): Promise<{ read: number; kept: number; from: nu
       try {
         for await (const m of tg.iterHistory(chat, { limit: Infinity, ...(below ? { offset: { id: below, date: 0 } } : {}) })) {
           below = below ? Math.min(below, m.id) : m.id;
-          if (sender != null && m.sender?.id !== sender) continue;
+          if (!fromMark(m)) continue;
           seen.set(m.id, { id: m.id, at: m.date.getTime(), text: m.text ?? "", replyTo: m.replyToMessage?.id ?? null });
         }
         break;
@@ -109,7 +129,6 @@ export function startListener(onNew: () => void): void {
 
 async function run(onNew: () => void): Promise<void> {
   const chat = Number(process.env.TELEGRAM_CHAT);
-  const sender = process.env.TELEGRAM_SENDER ? Number(process.env.TELEGRAM_SENDER) : null;
   let tg: any = null;
   let backoff = POLL_MS;
   for (;;) {
@@ -117,15 +136,15 @@ async function run(onNew: () => void): Promise<void> {
       await appSchema();
       if (!tg) {
         tg = await connect();
-        console.log("[cow] reading Telegram channel", chat);
+        console.log(`[cow] reading Telegram chat ${chat}, calls of @${CALLER}`);
       }
       const [last] = await sql<{ id: number }>("SELECT coalesce(max(id), 0)::int AS id FROM cow_signals");
       const since = last?.id ?? 0;
       let added = 0;
       const fresh: { id: number; at: number; text: string; replyTo: number | null }[] = [];
-      for await (const m of tg.iterHistory(chat, { limit: since ? 100 : BACKFILL })) {
+      for await (const m of tg.iterHistory(chat, { limit: BACKFILL })) {
         if (since && m.id <= since) break;
-        if (sender != null && m.sender?.id !== sender) continue;
+        if (!fromMark(m)) continue;
         fresh.push({ id: m.id, at: m.date.getTime(), text: m.text ?? "", replyTo: m.replyToMessage?.id ?? null });
       }
       // Oldest first, so a call is always kept before a reply to it.
