@@ -65,39 +65,177 @@ export function columns(/** @type {(HTMLElement | null)[]} */ left, /** @type {(
   return el("div", { class: "ap-cols" }, stack(left), stack(right));
 }
 
+/**
+ * Your cow vault: its trading PnL, which deposits and withdrawals never move,
+ * and its value over time from Phoenix (cow/engine.ts myCow), drawn as the
+ * paper record's line is, with a green + at each deposit and a red − at each
+ * withdrawal. An empty vault has stopped and says so.
+ */
 function vaultView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} */ _ctx, /** @type {(() => void)[]} */ ticks) {
-  const state = { on: "On", paused: "Paused", off: "Off" }[m.state] ?? m.state;
-  const fig = el("strong", { class: "ap-fig" });
-  const pnl = el("span", {});
+  const state = m.empty ? "Empty" : ({ on: "On", paused: "Paused", off: "Off" }[m.state] ?? m.state);
+  const fig = el("strong", { class: "ap-fig ap-pnl" });
+  const move = el("span", { class: "wl-d" });
+  const when = el("span", { class: "ap-dim" });
+  const value = el("strong", {});
   const exp = el("strong", {});
-  // The equity, its PnL and the exposure, as read and again at each moved mark.
-  const paint = () => {
-    fig.textContent = dollars(m.equity);
-    pnl.className = `wl-d ${dirOf(m.pnl)}`;
-    pnl.textContent = `${signed(m.pnl)} (${percent(m.pnlPct, true)})`;
+  const since = m.since ? new Date(m.since).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+  const paintKpis = () => {
+    value.textContent = fiat(m.equity);
     exp.textContent = m.exposure ? `${fiat(m.exposure)} · ${(m.equity > 0 ? m.exposure / m.equity : 0).toFixed(1)}×` : "None";
   };
-  paint();
-  ticks.push(paint);
-  return el(
+  /** The figure: PnL and its percent, in the colour of its direction. */
+  const paintFig = (/** @type {number} */ pnl, /** @type {number | null} */ pct, /** @type {string} */ over) => {
+    fig.textContent = signed(pnl);
+    fig.className = `ap-fig ap-pnl wl-d ${dirOf(pnl)}`;
+    move.hidden = pct == null;
+    move.textContent = pct == null ? "" : percent(pct, true);
+    move.className = `wl-d ${dirOf(pct)}`;
+    when.textContent = over;
+  };
+  const allOver = since ? `since ${since}` : "so far";
+
+  let win = "all";
+  const tabs = el("div", { class: "pc-r ap-win", role: "group", "aria-label": "Chart window" });
+  const tabButtons = WINDOWS.map(([key, label]) =>
+    el("button", {
+      type: "button",
+      text: label,
+      "aria-pressed": String(key === win),
+      onclick: () => {
+        win = key;
+        for (const b of tabButtons) b.setAttribute("aria-pressed", String(b.textContent === label));
+        draw();
+      },
+    }),
+  );
+  tabs.append(...tabButtons);
+  const series = /** @type {{ at: number, value: number }[]} */ (m.series ?? []);
+  const flows = /** @type {{ at: number, amount: number }[]} */ (m.flows ?? []);
+  const charted = series.length >= 2;
+
+  const box = el(
     "section",
     { class: "ap-card" },
-    el("div", { class: "ap-head" }, el("h3", { text: "Your cow vault" }), el("span", { class: `ap-pill ap-${m.state}`, text: state })),
+    el("div", { class: "ap-head" }, el("h3", { text: "Your cow vault" }), el("span", { class: `ap-pill ap-${m.empty ? "off" : m.state}`, text: state })),
     el(
       "div",
       { class: "ap-top" },
-      el("div", { class: "ap-figs" }, fig, pnl),
       el(
         "div",
-        { class: "ap-kpis" },
-        el("div", {}, el("span", { text: "Exposure" }), exp),
-        el("div", {}, el("span", { text: "Open" }), el("strong", { text: String(m.open?.length ?? 0) })),
-        el("div", {}, el("span", { text: "Put in" }), el("strong", { text: fiat(m.deposited - m.withdrawn) })),
+        { class: "ap-figs" },
+        fig,
+        el("span", { class: "ap-pnl-sub" }, move, when, tip("What the trading made. Deposits (+) and withdrawals (−) are not PnL.", true)),
+      ),
+      el(
+        "div",
+        { class: "ap-side" },
+        el(
+          "div",
+          { class: "ap-kpis" },
+          el("div", {}, el("span", { text: "Value" }), value),
+          el("div", {}, el("span", { text: "Exposure" }), exp),
+          el("div", {}, el("span", { text: "Open" }), el("strong", { text: String(m.open?.length ?? 0) })),
+        ),
+        charted ? tabs : null,
       ),
     ),
-    el("p", { class: "ap-dim", text: `${dollars(m.deposited - m.withdrawn)} in, after withdrawals.` }),
   );
+  paintKpis();
+  const ledger = el("p", { class: "ap-dim", text: `${dollars(m.deposited)} deposited${m.withdrawn > 0 ? ` · ${dollars(m.withdrawn)} withdrawn` : ""}.` });
+  const emptyNote = m.empty ? el("p", { class: "ap-warn", text: "Empty, so Cow Trader has stopped. Deposit to start again, or delete the vault." }) : null;
+
+  if (!charted) {
+    const paint = () => {
+      paintKpis();
+      paintFig(m.pnl, m.deposited > 0 ? m.pnlPct : null, allOver);
+    };
+    paint();
+    ticks.push(paint);
+    box.append(...[ledger, emptyNote].filter(Boolean));
+    return box;
+  }
+
+  const chart = el("div", { class: "pc ap-chart" });
+  box.append(...[chart, ledger, emptyNote].filter(Boolean));
+
+  /** Money in less money out up to `at`; at the last point, the server's count, which never lags Phoenix's index. */
+  const netTo = (/** @type {number} */ at, last = false) =>
+    last ? m.deposited - m.withdrawn : flows.reduce((sum, f) => (f.at <= at ? sum + f.amount : sum), 0);
+  const depositsIn = (/** @type {number} */ from, /** @type {number} */ to) => flows.reduce((sum, f) => (f.at > from && f.at <= to && f.amount > 0 ? sum + f.amount : sum), 0);
+  /** Each point's trading PnL from the start: its value beyond the money put in by then. */
+  const pnlAt = (/** @type {number} */ i) => series[i].value - netTo(series[i].at, i === series.length - 1);
+
+  /** @type {{ from: number, to: number, over: string, pins: Map<number, number> }} */
+  let shown = { from: 0, to: 0, over: "", pins: new Map() };
+  let scrub = false;
+  const lc = lineChart(chart, (i) => {
+    scrub = i >= 0;
+    paintAt(i < 0 ? shown.to : shown.from + i, i < 0);
+  });
+
+  /** The figure at series point k: over the whole vault, PnL from the start; over a window, since it began. */
+  function paintAt(/** @type {number} */ k, /** @type {boolean} */ now) {
+    const a = shown.from;
+    if (win === "all") {
+      const put = depositsIn(-Infinity, series[k].at) || m.deposited;
+      const pnl = pnlAt(k);
+      return paintFig(pnl, put > 0 ? (pnl / put) * 100 : null, now ? shown.over : label(k));
+    }
+    const pnl = pnlAt(k) - pnlAt(a);
+    const base = series[a].value + depositsIn(series[a].at, series[k].at);
+    paintFig(pnl, base > 0 ? (pnl / base) * 100 : null, now ? shown.over : label(k));
+  }
+
+  /** When point k was, and what went in or out there. */
+  function label(/** @type {number} */ k) {
+    const amt = shown.pins.get(k - shown.from);
+    return amt == null ? moment(series[k].at) : `${moment(series[k].at)} · ${flowText(amt)}`;
+  }
+
+  function draw() {
+    const [, , span, over] = WINDOWS.find(([key]) => key === win);
+    const nowAt = series[series.length - 1].at;
+    let from = series.findIndex((x) => x.at >= nowAt - span);
+    if (from < 0 || series.length - from < 2) from = series.length - 2;
+    const to = series.length - 1;
+    // Each deposit and withdrawal on the first point that holds it; before the line starts, on its first.
+    const pins = new Map();
+    for (const f of flows) {
+      if (win !== "all" && f.at <= series[from].at) continue;
+      let i = series.findIndex((x, j) => j >= from && x.at >= f.at);
+      if (i < 0) i = to;
+      pins.set(i - from, (pins.get(i - from) ?? 0) + f.amount);
+    }
+    shown = { from, to, over: win === "all" ? allOver : over, pins };
+    const values = series.slice(from).map((x) => x.value);
+    const pnl = win === "all" ? pnlAt(to) : pnlAt(to) - pnlAt(from);
+    // The points' spacing, on average: hourly, four-hourly or daily as Phoenix gave them (engine.ts values).
+    const step = (series[to].at - series[from].at) / (to - from) || 3_600_000;
+    const depths = lc.draw({ v: values, step }, dirOf(pnl));
+    // The bubbles, placed as chart.js places its ring, under the scrub's rule and ring.
+    const n = values.length - 1;
+    chart.querySelector("svg")?.after(
+      ...[...pins].map(([i, amt]) => {
+        const pin = el("span", { class: `ap-pin ${amt >= 0 ? "ap-pin-in" : "ap-pin-out"}`, text: amt >= 0 ? "+" : "−", title: flowText(amt), "aria-label": flowText(amt) });
+        pin.style.left = `calc(var(--pc-side) + ${i / n} * (100% - 2 * var(--pc-side)))`;
+        pin.style.top = `calc(var(--pc-pad) + ${depths?.[i] ?? 0.5} * (100% - 2 * var(--pc-pad)))`;
+        return pin;
+      }),
+    );
+    paintAt(to, true);
+  }
+  requestAnimationFrame(draw);
+  // A moved mark moves the vault's value, and the line's last point (now) with it.
+  ticks.push(() => {
+    paintKpis();
+    series[series.length - 1] = { at: Date.now(), value: m.equity };
+    if (!scrub) draw();
+  });
+  return box;
 }
+
+/** "Deposited $100.00" or "Withdrew $50.00". */
+const flowText = (/** @type {number} */ amt) => (amt >= 0 ? `Deposited ${dollars(amt)}` : `Withdrew ${dollars(-amt)}`);
 
 const moment = (/** @type {number} */ t) => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -119,12 +257,6 @@ function paperView(/** @type {any} */ p, /** @type {(() => void)[]} */ ticks) {
   const fig = el("strong", { class: "ap-fig ap-pnl", text: signed(p.value - p.start) });
   const move = el("span", { class: "wl-d" });
   const when = el("span", { class: "ap-dim" });
-  const exp = el("strong", {});
-  const paintExp = () => {
-    const ex = p.exposure ?? { notional: 0, multiple: 0 };
-    exp.textContent = ex.notional ? `${fiat(ex.notional)} · ${ex.multiple.toFixed(1)}×` : "None";
-  };
-  paintExp();
   const since = new Date(p.since).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
   // The window: a row of buttons under the stats, on the right (apps.css .ap-win).
@@ -145,7 +277,7 @@ function paperView(/** @type {any} */ p, /** @type {(() => void)[]} */ ticks) {
   tabs.append(...tabButtons);
 
   box.append(
-    // The value on the left; on the right the stats, and under them the window.
+    // The value on the left; the window on the right.
     el(
       "div",
       { class: "ap-top" },
@@ -164,13 +296,6 @@ function paperView(/** @type {any} */ p, /** @type {(() => void)[]} */ ticks) {
       el(
         "div",
         { class: "ap-side" },
-        el(
-          "div",
-          { class: "ap-kpis" },
-          el("div", {}, el("span", { text: "Exposure" }), exp),
-          el("div", {}, el("span", { text: "Open" }), el("strong", { text: String(p.openCount ?? p.open?.length ?? 0) })),
-          el("div", {}, el("span", { text: "Since" }), el("strong", { text: since })),
-        ),
         tabs,
       ),
     ),
@@ -178,7 +303,6 @@ function paperView(/** @type {any} */ p, /** @type {(() => void)[]} */ ticks) {
   if (p.series.length < 2) {
     ticks.push(() => {
       fig.textContent = signed(p.value - p.start);
-      paintExp();
     });
     return box;
   }
@@ -230,7 +354,6 @@ function paperView(/** @type {any} */ p, /** @type {(() => void)[]} */ ticks) {
   requestAnimationFrame(draw);
   // The line's last point is now (record.ts), so a moved mark moves it, and the figure with it.
   ticks.push(() => {
-    paintExp();
     if (!scrub) draw();
   });
   return box;
@@ -499,7 +622,7 @@ const SOL = "So11111111111111111111111111111111111111112";
  */
 function accountView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} */ ctx) {
   const has = m.state !== "none";
-  const label = { on: "Following", paused: "Paused", off: "Off" }[/** @type {string} */ (m.state)] ?? "Not started";
+  const label = m.empty ? "Empty" : ({ on: "Following", paused: "Paused", off: "Off" }[/** @type {string} */ (m.state)] ?? "Not started");
   const note = noteLine();
   /** Run a money route, each button off while it runs. */
   const run = async (/** @type {string} */ path, /** @type {object} */ body, /** @type {string} */ done, passkey = true) => {
@@ -521,7 +644,20 @@ function accountView(/** @type {any} */ m, /** @type {{ onChange?: () => void }}
   const amount = /** @type {HTMLInputElement} */ (el("input", { class: "ap-in", type: "number", inputmode: "decimal", min: "1", step: "1", placeholder: "0", "aria-label": "Amount to withdraw in USD" }));
   const wdGo = el("button", { class: "ap-btn", type: "button", text: "Withdraw", onclick: () => run("/cow/withdraw", { amount: Number(amount.value) }, "Withdrawn to your wallet.") });
   const wdRow = el("div", { class: "ap-form", hidden: true }, el("div", { class: "ap-row" }, el("span", { class: "ap-cur", text: "$" }), amount, wdGo), el("p", { class: "ap-fine", text: `${dollars(m.withdrawable)} can be withdrawn now; the rest is holding open positions.` }));
-  if (has) {
+  if (has && m.empty) {
+    // Nothing left in it and nothing open: it has stopped, and may go.
+    acts.append(
+      el("button", {
+        class: "ap-btn ap-stop",
+        type: "button",
+        text: "Delete vault",
+        onclick: () => {
+          if (!confirm("Delete your cow vault? Its history goes and Cow Trader can no longer trade your Phoenix account.")) return;
+          void run("/cow/delete", {}, "Vault deleted.");
+        },
+      }),
+    );
+  } else if (has) {
     acts.append(
       m.state === "on"
         ? el("button", { class: "ap-btn ap-tint", type: "button", text: "Pause", onclick: () => run("/cow/state", { on: false }, "Paused: no new calls. Open positions keep their stops.", false) })
@@ -541,7 +677,7 @@ function accountView(/** @type {any} */ m, /** @type {{ onChange?: () => void }}
   return el(
     "section",
     { class: "ap-card" },
-    el("div", { class: "ap-head" }, el("h3", { text: "Your account" }), el("span", { class: `ap-pill ap-${m.state === "on" ? "on" : m.state}`, text: label })),
+    el("div", { class: "ap-head" }, el("h3", { text: "Your account" }), el("span", { class: `ap-pill ap-${m.empty ? "off" : m.state}`, text: label })),
     el(
       "div",
       { class: "ap-grid" },
@@ -676,9 +812,9 @@ function repriceVault(/** @type {any} */ m, /** @type {any[]} */ rows, /** @type
     moved = true;
   }
   if (!moved) return false;
-  const net = m.deposited - m.withdrawn;
-  m.pnl = m.equity - net;
-  m.pnlPct = net > 0 ? (m.pnl / net) * 100 : 0;
+  // Trading alone: deposits and withdrawals are money in and out, not PnL.
+  m.pnl = m.equity - (m.deposited - m.withdrawn);
+  m.pnlPct = m.deposited > 0 ? (m.pnl / m.deposited) * 100 : 0;
   m.exposure = rows.reduce((sum, r) => sum + Math.abs(r.size) * (r.mark ?? r.entry), 0);
   return true;
 }

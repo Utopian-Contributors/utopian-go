@@ -264,6 +264,7 @@ export function lineChart(box, onPoint) {
      * One line.
      * @param {Series} s
      * @param {string} dir the direction class, shared with the figure's move
+     * @returns {number[] | void} each point's depth from the top (0 to 1), for marks laid on the line
      */
     draw(s, dir) {
       const values = s.v;
@@ -278,6 +279,7 @@ export function lineChart(box, onPoint) {
       }
       const depths = values.map((v) => (hi > lo ? (hi - v) / (hi - lo) : 0.5));
       show([{ key: "", depths }], dir, `<path d="${curve(depths)}"/>`);
+      return depths;
     },
     /**
      * Several lines on one axis, each as its change since its first point.

@@ -308,6 +308,34 @@
   height: 140px;
 }
 
+/*
+ * The vault's deposits (a green +) and withdrawals (a red −) on its line
+ * (cow.js), ringed in the page so the line stops at their edge. Under
+ * the scrub's rule and ring, and never in the pointer's way.
+ */
+.ap-pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--bg);
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.ap-pin-in {
+  background: var(--go);
+}
+
+.ap-pin-out {
+  background: var(--dn);
+}
+
 .ap-stats {
   display: grid;
   grid-template-columns: auto 1fr;

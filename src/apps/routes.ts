@@ -383,6 +383,19 @@ export function mountApps(r: Router, h: Helpers): void {
       res.json(await cow.withdraw(me, req.body?.amount === "all" ? "all" : req.body?.amount));
     }),
   );
+  // An empty vault: its bot permission revoked on chain (the wallet signs), then forgotten here.
+  r.post(
+    "/apps/cow/delete",
+    requireAuth,
+    payLimit,
+    readJson,
+    wrap(async (req, res) => {
+      assertSameOrigin(req);
+      const me = requireUser(res);
+      await stepUp(req, me, "cow", "deleting your cow vault");
+      res.json(await cow.removeVault(me));
+    }),
+  );
   r.post(
     "/apps/cow/state",
     requireAuth,

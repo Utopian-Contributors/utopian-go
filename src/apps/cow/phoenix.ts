@@ -147,6 +147,63 @@ export async function account(authority: string): Promise<Account> {
   return { exists: true, equity, withdrawable, positions };
 }
 
+/** A deposit (+) or a withdrawal (−) of USDC, from Phoenix's own record of the account. */
+export interface Flow {
+  at: number;
+  amount: number;
+}
+
+/**
+ * Every deposit and withdrawal since `from` (ms), oldest first, from the
+ * account's collateral history. The rest of that history ("transfer") is
+ * trading settling into the account, which is PnL, not money in or out.
+ */
+export async function flows(authority: string, from: number): Promise<Flow[]> {
+  const out: Flow[] = [];
+  let cursor: string | null = null;
+  // Newest first, a thousand at a time; a cow account settles a few times a call, so a page or two.
+  for (let page = 0; page < 20; page += 1) {
+    const q: string = `limit=1000${cursor ? `&nextCursor=${encodeURIComponent(cursor)}` : ""}`;
+    const res: { data?: { eventType: string; amount: number; timestamp: string | number }[]; nextCursor?: string | null; hasMore?: boolean } = await api(
+      `/v1/trader/${encodeURIComponent(authority)}/collateral-history?${q}`,
+    );
+    let older = false;
+    for (const e of res.data ?? []) {
+      const at = typeof e.timestamp === "number" ? e.timestamp * (e.timestamp < 1e12 ? 1000 : 1) : Date.parse(e.timestamp);
+      if (at < from) {
+        older = true;
+        continue;
+      }
+      const usd = Math.abs(Number(e.amount)) / 1e6;
+      if (e.eventType === "deposit") out.push({ at, amount: usd });
+      else if (e.eventType === "withdrawal") out.push({ at, amount: -usd });
+    }
+    if (older || !res.hasMore || !res.nextCursor) break;
+    cursor = res.nextCursor;
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * The account's value over time since `from` (ms), oldest first: hourly
+ * while that fits Phoenix's 2,000 points, then every four hours, then daily
+ * (and never more than the year Phoenix answers for).
+ */
+export async function values(authority: string, from: number): Promise<{ at: number; value: number }[]> {
+  const now = Date.now();
+  const HOUR = 3_600_000;
+  const start = Math.max(from, now - 364 * 24 * HOUR);
+  const span = now - start;
+  const resolution = span <= 1990 * HOUR ? "1h" : span <= 1990 * 4 * HOUR ? "4h" : "1d";
+  const rows = await api<{ timestamp: number; value: number }[]>(
+    `/v1/users/${encodeURIComponent(authority)}/portfolio-values?resolution=${resolution}&startTime=${start}&endTime=${now}&limit=2000`,
+  );
+  return (Array.isArray(rows) ? rows : [])
+    .map((r) => ({ at: Number(r.timestamp) * 1000, value: Number(r.value) }))
+    .filter((r) => Number.isFinite(r.at) && Number.isFinite(r.value) && r.at >= from)
+    .sort((a, b) => a.at - b.at);
+}
+
 /* —— Transactions —— */
 
 type KitIx = { programAddress: string; accounts: { address: string; role: number }[]; data: Uint8Array };
@@ -215,6 +272,16 @@ async function onboarded(authority: string): Promise<boolean> {
   const res = await client.api.traders().getTraderStateSnapshot(authority, { traderPdaIndex: 0 });
   const dep = res?.snapshot?.capabilities?.capabilities?.depositCollateral;
   return !!(dep?.immediate || dep?.viaColdActivation);
+}
+
+/**
+ * Take the bot's trading permission away: the account's position authority
+ * goes back to the person's own wallet, which signs.
+ */
+export async function revoke(authority: string, seed: Buffer): Promise<string> {
+  const { client } = await phoenix();
+  const ix = await client.ixs.buildDelegateTrader({ traderWallet: authority, traderPdaIndex: 0, traderSubaccountIndex: 0, newPositionAuthority: authority });
+  return send(authority, seed, [ix], 300_000);
 }
 
 /** Collateral back to the person's own wallet as USDC. */

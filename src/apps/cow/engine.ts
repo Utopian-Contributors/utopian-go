@@ -47,6 +47,12 @@ const DAY_LOSS = 0.25;
 const MIN_DEPOSIT = 20;
 const MAX_DEPOSIT = 10_000;
 const MIN_NOTIONAL = 10;
+/**
+ * A vault worth less than this, with nothing open, is empty: what a
+ * withdrawal of everything leaves behind (it keeps a cent back for rounding),
+ * or what losses did. An empty vault takes no calls and may be deleted.
+ */
+const EMPTY = 0.1;
 
 const usd = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -60,9 +66,10 @@ interface Row {
   equity_at: number | null;
   day_start: number | null;
   day_at: number | null;
+  created: number;
 }
 
-const ROW = "name, address, state, deposited::float8 AS deposited, withdrawn::float8 AS withdrawn, equity::float8 AS equity, equity_at, day_start::float8 AS day_start, day_at";
+const ROW = "name, address, state, deposited::float8 AS deposited, withdrawn::float8 AS withdrawn, equity::float8 AS equity, equity_at, day_start::float8 AS day_start, day_at, created::float8 AS created";
 
 async function accountRow(name: string): Promise<Row | null> {
   const [r] = await sql<Row>(`SELECT ${ROW} FROM cow_accounts WHERE name = $1`, [name]);
@@ -181,9 +188,40 @@ export function lockedRecord(paper: Awaited<ReturnType<typeof paperRecord>>["res
   return { paper: { ...paper, open: [], openCount: paper.open.length }, recent: [], locked, price: UNLOCK_USD };
 }
 
+/**
+ * The vault's history from Phoenix: each deposit and withdrawal, and its value
+ * over time. Kept five minutes (the page redraws each minute), and dropped
+ * after the person's own deposit or withdrawal.
+ */
+const histories = new Map<string, { at: number; task: Promise<{ flows: phx.Flow[]; series: { at: number; value: number }[] } | null> }>();
+/** Phoenix's record of the first deposit lands before the vault's row is written: this much slack. */
+const SLACK_MS = 15 * 60_000;
+
+function history(address: string, created: number) {
+  const key = `${address}:${created}`;
+  const held = histories.get(key);
+  if (held && Date.now() - held.at < 5 * 60_000) return held.task;
+  const from = created - SLACK_MS;
+  const task = Promise.all([phx.flows(address, from), phx.values(address, from).catch(() => [])])
+    .then(([flows, series]) => ({ flows, series }))
+    .catch((err) => {
+      console.warn("[cow] history:", (err as Error)?.message ?? err);
+      histories.delete(key);
+      return null;
+    });
+  histories.set(key, { at: Date.now(), task });
+  return task;
+}
+
+function forget(address: string): void {
+  for (const key of histories.keys()) if (key.startsWith(`${address}:`)) histories.delete(key);
+}
+
+const isEmpty = (live: phx.Account) => live.exists && live.positions.length === 0 && live.equity < EMPTY;
+
 export async function myCow(me: User) {
   await appSchema();
-  const row = await accountRow(me.name);
+  let row = await accountRow(me.name);
   const positions = await sql<any>(
     `SELECT call_id, symbol, side, size::float8 AS size, entry::float8 AS entry, stop::float8 AS stop, status, opened, closed, exit::float8 AS exit, pnl::float8 AS pnl, note
      FROM cow_positions WHERE name = $1 ORDER BY opened DESC LIMIT 30`,
@@ -194,9 +232,15 @@ export async function myCow(me: User) {
     live = await phx.account(me.address).catch(() => null);
     if (live?.exists) {
       await sql("UPDATE cow_accounts SET equity = $2, equity_at = $3 WHERE name = $1", [me.name, live.equity, Date.now()]);
+      // Emptied (by a withdrawal or by losses): it stops taking calls.
+      if (isEmpty(live) && row.state !== "off") {
+        await sql("UPDATE cow_accounts SET state = 'off' WHERE name = $1", [me.name]);
+        row = { ...row, state: "off" };
+      }
     }
   }
-  const equity = live?.exists ? live.equity : (row?.equity ?? 0);
+  const empty = !!live && isEmpty(live);
+  const equity = empty ? 0 : live?.exists ? live.equity : (row?.equity ?? 0);
   // What the open positions are worth at today's marks: the vault's exposure.
   let exposure = 0;
   const open = [];
@@ -208,15 +252,37 @@ export async function myCow(me: User) {
     const margin = (Math.abs(p.size) * p.entry) / 5;
     open.push({ ...p, mark, usd, pct: margin > 0 ? (usd / margin) * 100 : null, leverage: 5 });
   }
-  const net = row ? row.deposited - row.withdrawn : 0;
+  // Money in and out, from Phoenix's own record: a withdrawal whose
+  // confirmation timed out here still counts as one, never as a loss. Our
+  // own count stands in while Phoenix has yet to index a deposit or
+  // withdrawal just made, and when it does not answer.
+  const past = row ? await history(row.address, row.created) : null;
+  let deposited = row?.deposited ?? 0;
+  let withdrawn = row?.withdrawn ?? 0;
+  if (row && past) {
+    const sum = (sign: 1 | -1) => past.flows.reduce((s, f) => (Math.sign(f.amount) === sign ? s + Math.abs(f.amount) : s), 0);
+    const [dep, wd] = [Math.max(deposited, sum(1)), Math.max(withdrawn, sum(-1))];
+    if (Math.abs(dep - deposited) > 0.005 || Math.abs(wd - withdrawn) > 0.005) {
+      await sql("UPDATE cow_accounts SET deposited = $2, withdrawn = $3 WHERE name = $1", [me.name, dep, wd]);
+    }
+    [deposited, withdrawn] = [dep, wd];
+  }
+  // PnL is the trading alone: what the vault is worth beyond what went in and came out.
+  const pnl = row ? equity - (deposited - withdrawn) : 0;
+  // The value over time, its last point now; the vault's chart draws it with each deposit and withdrawal on it.
+  const series = past?.series.length ? [...past.series.filter((p) => p.at < Date.now() - 60_000), { at: Date.now(), value: equity }] : [];
   return {
     state: row?.state ?? "none",
-    deposited: row?.deposited ?? 0,
-    withdrawn: row?.withdrawn ?? 0,
+    empty,
+    deposited,
+    withdrawn,
     equity,
     withdrawable: live?.withdrawable ?? 0,
-    pnl: row ? equity - net : 0,
-    pnlPct: row && net > 0 ? ((equity - net) / net) * 100 : 0,
+    pnl,
+    pnlPct: deposited > 0 ? (pnl / deposited) * 100 : 0,
+    series,
+    flows: past?.flows ?? [],
+    since: row?.created ?? null,
     open,
     exposure,
     positions,
@@ -309,6 +375,7 @@ export async function deposit(me: User, amount: unknown): Promise<string> {
      ON CONFLICT (name) DO UPDATE SET deposited = cow_accounts.deposited + $3, state = 'on', address = $2`,
     [me.name, me.address, dollars, Date.now()],
   );
+  forget(me.address);
   await notify(me.name, { app: "cow", title: `Deposited ${usd(dollars)} into the cow vault`, body: "Cow Trader takes the next call for you.", url: "/cow" });
   return signature;
 }
@@ -343,15 +410,56 @@ export async function withdraw(me: User, amount: unknown): Promise<{ signature: 
   } finally {
     seed.fill(0);
   }
-  await sql("UPDATE cow_accounts SET withdrawn = withdrawn + $2, state = CASE WHEN $3 THEN 'off' ELSE state END WHERE name = $1", [me.name, dollars, all]);
+  // Everything out, or all that was left: the vault is empty and takes no more calls.
+  const emptied = all || (live.positions.length === 0 && live.equity - dollars < EMPTY);
+  await sql("UPDATE cow_accounts SET withdrawn = withdrawn + $2, state = CASE WHEN $3 THEN 'off' ELSE state END WHERE name = $1", [me.name, dollars, emptied]);
+  forget(me.address);
   await notify(me.name, { app: "cow", title: `Withdrew ${usd(dollars)} from the cow vault`, body: "The USDC is back in your wallet.", url: "/wallet" });
   return { signature, amount: dollars };
 }
 
 export async function setState(me: User, on: boolean): Promise<void> {
   await appSchema();
+  if (on) {
+    const row = await accountRow(me.name);
+    const live = row ? await phx.account(row.address).catch(() => null) : null;
+    if (live && isEmpty(live)) throw new SocialError(409, "The vault is empty. Deposit to start again.");
+  }
   const rows = await sql("UPDATE cow_accounts SET state = $2, day_start = NULL WHERE name = $1 RETURNING name", [me.name, on ? "on" : "off"]);
   if (!rows.length) throw new SocialError(404, "Deposit first.");
+}
+
+/**
+ * Delete an empty vault: the bot's permission on the Phoenix account goes
+ * back to the wallet, and the vault and its trades are forgotten here. The
+ * Phoenix account itself is the person's and stays; a new deposit opens a
+ * new vault on it.
+ */
+export async function removeVault(me: User): Promise<{ revoked: boolean }> {
+  if (!me.keyBox) throw new SocialError(409, "Log in with your password once to use this account.", { setup: true });
+  await appSchema();
+  const row = await accountRow(me.name);
+  if (!row) throw new SocialError(404, "There is no cow vault to delete.");
+  const live = await phx.account(row.address);
+  if (live.positions.length) throw new SocialError(409, "Positions are still open. Stop Cow Trader first: it closes them and withdraws.");
+  if (live.exists && live.equity >= EMPTY) throw new SocialError(409, `The vault still holds ${usd(live.equity)}. Withdraw it first.`);
+  // Best effort: the bot only ever trades vaults listed here, so a vault deleted is never traded either way.
+  let revoked = false;
+  if (live.exists) {
+    const seed = solanaSeed(openForServer(me.keyBox));
+    try {
+      await phx.revoke(row.address, seed);
+      revoked = true;
+    } catch (err) {
+      console.warn(`[cow] revoke for ${me.name}:`, (err as Error)?.message ?? err);
+    } finally {
+      seed.fill(0);
+    }
+  }
+  await sql("DELETE FROM cow_positions WHERE name = $1", [me.name]);
+  await sql("DELETE FROM cow_accounts WHERE name = $1", [me.name]);
+  forget(row.address);
+  return { revoked };
 }
 
 /* —— The engine —— */
@@ -543,6 +651,12 @@ async function reconcile(): Promise<void> {
         const pnl = (exit - p.entry) * p.size;
         await sql("UPDATE cow_positions SET status = 'closed', closed = $3, exit = $4, pnl = $5, note = 'closed on chain' WHERE name = $1 AND call_id = $2", [a.name, p.call_id, now, exit, pnl]);
         await notify(a.name, { app: "cow", title: `${p.symbol} closed ${pnl >= 0 ? "+" : ""}${usd(pnl)}`, body: "Its stop or target filled on Phoenix.", url: "/cow" });
+      }
+      // Emptied, by losses or by a withdrawal made elsewhere: it stops taking calls, once.
+      if (isEmpty(live)) {
+        await sql("UPDATE cow_accounts SET state = 'off' WHERE name = $1", [a.name]);
+        if (a.state === "on") await notify(a.name, { app: "cow", title: "Cow Trader stopped", body: "Your cow vault is empty. Deposit to start again, or delete it.", url: "/cow" });
+        continue;
       }
       const start = fresh ? live.equity : a.day_start;
       if (a.state === "on" && start && live.equity < start * (1 - DAY_LOSS)) {
