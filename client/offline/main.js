@@ -27,6 +27,12 @@
  * tag alone, and answers 304 and nothing more when the state is the same. One
  * 200 is a difference, and the page reloads to show the live state.
  *
+ * It also makes moving between pages fluid: a tap on a link shows at once
+ * (the loading bar, the link pressed), a page that opened from the worker's
+ * copy has its live parts brought up to date when the network answers, and
+ * the pages a page leads to are handed to the worker to keep ahead of the
+ * first tap on them. See "Leaving the page" below.
+ *
  * It also seeds the cache. A first visit runs before the worker is in charge,
  * and the first after an update under the old one, so nothing it fetched
  * went through the worker now in charge; that worker is handed the list, and
@@ -35,6 +41,7 @@
 
 import { createElement } from "skeu-icons";
 import Close from "skeu-icons/icons/x";
+import { start } from "../js/progress.js";
 
 const CSS = `
 body.ug-off .lg-mark{fill:var(--f)}
@@ -298,4 +305,110 @@ function seed() {
 if (navigator.serviceWorker && !stale) {
   if (!navigator.serviceWorker.controller) addEventListener("load", seed);
   navigator.serviceWorker.addEventListener("controllerchange", seed);
+}
+
+/*
+ * Leaving the page shows at once. A tap on a link to another document used to
+ * leave the old page sitting there, untouched, until the next one arrived:
+ * on a slow network, an app that seemed to have stopped. Now the loading bar
+ * starts and the link reads pressed in the same frame as the tap. Links a
+ * page handles itself (Social's posts, the home tiles' zoom) call
+ * preventDefault first and are left to it; where the browser reports every
+ * navigation (the Navigation API), one started from script gets the bar too.
+ */
+const GO_CSS = ".ug-go{opacity:.55;transition:opacity .1s}";
+
+/** Undo what leave() did: the page is still here after all. */
+let stay = null;
+
+/** @param {Element | null} link */
+function leave(link) {
+  if (stay) return;
+  if (!document.getElementById("ug-go")) document.head.append(Object.assign(document.createElement("style"), { id: "ug-go", textContent: GO_CSS }));
+  const finish = start();
+  link?.classList.add("ug-go");
+  // A link that turned out to download, or answered with nothing to show,
+  // leaves the page where it was: the bar does not creep on for good.
+  const timer = setTimeout(() => stay?.(), 15000);
+  stay = () => {
+    clearTimeout(timer);
+    finish();
+    link?.classList.remove("ug-go");
+    stay = null;
+  };
+}
+
+addEventListener("click", (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
+  if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== "_self") || link.hasAttribute("download")) return;
+  const to = new URL(link.href);
+  if (!/^https?:$/.test(to.protocol)) return;
+  // A jump within this page is no navigation.
+  if (to.hash && to.href.split("#")[0] === location.href.split("#")[0]) return;
+  leave(link);
+});
+// @ts-ignore: not in every lib's DOM types yet.
+window.navigation?.addEventListener("navigate", (e) => {
+  if (!e.destination.sameDocument && !e.downloadRequest) leave(null);
+});
+// Back to this page from the back-forward cache: as it was before the tap.
+addEventListener("pageshow", (e) => e.persisted && stay?.());
+
+/*
+ * A page that opened from the worker's copy (client/sw openNow) is handed the
+ * network's answer once it comes, when that says anything the copy did not.
+ * Scripts load what is live on every page; what the server draws into the
+ * document live is brought up to date here, each part by its id: the home
+ * tiles (their prices, and SOL's and USDC's on the strip itself) and the
+ * news cards. A part the page has already changed since (the watchlist
+ * edited, say) is left as it is: the next load has it right.
+ */
+const LIVE = ["hm-tk", "hm-nw"];
+const asLoaded = new Map(LIVE.map((id) => [id, document.getElementById(id)?.innerHTML]));
+
+/** @param {string} html */
+function refresh(html) {
+  const next = new DOMParser().parseFromString(html, "text/html");
+  for (const id of LIVE) {
+    const here = document.getElementById(id);
+    const there = next.getElementById(id);
+    if (!here || !there || here.innerHTML !== asLoaded.get(id) || here.isEqualNode(there)) continue;
+    for (const { name } of [...here.attributes]) if (!there.hasAttribute(name)) here.removeAttribute(name);
+    for (const { name, value } of there.attributes) here.setAttribute(name, value);
+    here.replaceChildren(...[...there.childNodes].map((node) => document.importNode(node, true)));
+  }
+}
+
+navigator.serviceWorker?.addEventListener("message", (e) => {
+  if (e.data?.ug === "fresh" && typeof e.data.html === "string") refresh(e.data.html);
+});
+
+/*
+ * The pages this one leads to from its header and tab bars, handed to the
+ * worker once it has loaded and gone quiet, to keep a copy of each it has
+ * none of: the first tap on one opens at once, not only the second. Not on a
+ * connection that asked to save data.
+ */
+function warm() {
+  // @ts-ignore: Network Information is Chromium's.
+  const net = navigator.connection;
+  if (net?.saveData || /2g/.test(net?.effectiveType || "")) return;
+  const here = location.pathname + location.search;
+  const urls = new Set();
+  for (const a of document.querySelectorAll("header a[href], nav a[href]")) {
+    const to = new URL(/** @type {HTMLAnchorElement} */ (a).href);
+    // Pages only: no file (a PDF, the manifest), and not this one.
+    if (to.origin !== location.origin || /\.[a-z0-9]+$/i.test(to.pathname) || to.pathname + to.search === here) continue;
+    urls.add(to.pathname + to.search);
+  }
+  if (!urls.size) return;
+  navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ ugWarm: [...urls] }));
+}
+
+if (navigator.serviceWorker && !stale) {
+  addEventListener("load", () => {
+    const later = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
+    later(warm, { timeout: 4000 });
+  });
 }

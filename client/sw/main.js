@@ -11,11 +11,18 @@
  *
  * Three caches, each by a different rule:
  *
- *  - Pages: network first, always. Every document revalidates so it never
- *    names a bundle a deploy has replaced, and a live page carries live
- *    prices. The copy is only for when the network fails. Each is kept under
- *    its own URL and under its section's shell (/, /social, /wallet), so a
- *    social or wallet route never visited still opens on the right page.
+ *  - Pages: a page seen before opens from its own copy at once, and the
+ *    network's answer replaces the copy behind it (openNow). A tap never
+ *    waits on the network for chrome the device already has; each page's
+ *    script loads what is live, and the server-rendered parts that are live
+ *    (the home tiles' prices) are brought up to date in place when the answer
+ *    comes (client/offline refresh). Not a copy whose bundles are no longer
+ *    cached, nor one days old, nor the login page or a search's results:
+ *    those wait on the network, and the copy is only for when it fails.
+ *    client/offline hands over the pages each page leads to, so a first tap
+ *    opens at once too (warm). Each is kept under its own URL and under its
+ *    section's shell (/social, /wallet), so a social or wallet route never
+ *    visited still opens offline on the right page.
  *    The three shells, and the bundles they name, are fetched when the worker
  *    installs, so there is always an app to open offline. So are the games
  *    list and each game (GAMES), with their pictures, so they open offline
@@ -34,7 +41,7 @@
  *
  * What is stored is this device's own state: on a logout, or a 401 that says
  * the session is gone, the API copies go with it, and so do the copies of the
- * pages only an account may open (the wallet, Social).
+ * pages, nearly all drawn for whoever was signed in (forgetAccount).
  *
  * Only this origin's GETs are touched. Jupiter and every result thumbnail
  * from the open web pass straight through, as does a request made with
@@ -49,8 +56,11 @@
 /**
  * -2 since the wallet and Social became signed-in only: the copies -1 kept
  * from before were opened by anyone, and the worker that names -2 drops them.
+ * -3 since a page opens from its own copy at once (openNow): -2 kept any
+ * Social or wallet route under its section's own address as well, so the
+ * copy under /social could be the Friends page.
  */
-const PAGES = "ug-pages-2";
+const PAGES = "ug-pages-3";
 const ASSETS = "ug-assets-1";
 const API = "ug-api-1";
 const KEEP = { [PAGES]: 40, [ASSETS]: 400, [API]: 150 };
@@ -122,22 +132,28 @@ function shellOf(url) {
 }
 
 /**
- * The pages only an account may open (src/server.ts). Asked for signed out,
- * each answers with a redirect to the login page; that is never kept as the
- * page, and the copies kept while signed in go when the account does.
+ * Where a section's last page is kept as its shell: beside the section's own
+ * address, never over it. /social opens from its copy at once, and a copy
+ * there that was really /social/friends would open in the wrong frame.
  */
-const PRIVATE = /^\/(wallet|social)(?:\/|$)/i;
+const shellKey = (shell) => `${shell}?ug=shell`;
 
 /** A page's own answer, worth keeping: not an error, and not the login page a redirect landed on. */
 const keepable = (response) => response.status === 200 && !response.redirected;
 
-/** This device's copies of the account: its API answers, and the private pages. */
+/**
+ * This device's copies of the account: its API answers, and every page but
+ * the games'. Pages open from their copy at once (openNow), and nearly every
+ * one is drawn for who was signed in when it was kept: the wallet's
+ * portfolio or its Log in, the header's account buttons. The private pages
+ * would be wrong for anyone else; the rest would be wrong for a moment.
+ */
 async function forgetAccount() {
   const pages = await caches.open(PAGES);
   const keys = await pages.keys();
   await Promise.all([
     caches.delete(API),
-    ...keys.filter((key) => PRIVATE.test(new URL(key.url).pathname)).map((key) => pages.delete(key)),
+    ...keys.filter((key) => !lasting(new URL(key.url).pathname)).map((key) => pages.delete(key)),
   ]);
 }
 
@@ -146,13 +162,13 @@ const ACCOUNT_CHANGES = new Set(
   ["logout", "switch", "login", "login/passkey", "register", "recover"].map((p) => `/api/social/${p}`),
 );
 
-/** Keep a page under its own address and, where it is one, as its section's shell. */
+/** Keep a page under its own address and, where it is one, as its section's shell (shellKey). */
 function keepPage(url, response) {
   const own = url.pathname + url.search;
   const shell = shellOf(url);
   return Promise.all([
     keep(PAGES, own, response.clone()),
-    shell === own || shell === "/" ? null : keep(PAGES, shell, response.clone()),
+    shell === own || shell === "/" ? null : keep(PAGES, shellKey(shell), response.clone()),
   ]);
 }
 
@@ -296,19 +312,99 @@ async function race(event, fetching, hit, ms, keepIt, clientId, judge = (r) => !
 async function pageCopy(url) {
   const cache = await caches.open(PAGES);
   // A working app to move around in beats a page with nothing on it but Retry.
-  for (const key of [url.pathname + url.search, shellOf(url), ...SHELLS]) {
+  for (const key of [url.pathname + url.search, shellKey(shellOf(url)), ...SHELLS]) {
     const hit = await cache.match(key, ANY);
     if (hit) return hit;
   }
   return null;
 }
 
+/**
+ * How old a page's own copy may be and still open at once. Past it the page
+ * waits on the network as before, so a device back after weeks away does not
+ * open on what the app looked like then.
+ */
+const INSTANT_FOR = 3 * 24 * 3600 * 1000;
+
+/**
+ * Pages that never open from a copy while online: the login page settles
+ * where it sends someone off the session the server sees, and a search's
+ * results carry the query's ad, charged as it is rendered.
+ */
+const NEVER_INSTANT = /^\/(login|register)(?:\/|$)/i;
+
+/** The bundles a page names (<script src="/x.js?v=…">), which a copy needs at hand to run as it was. */
+const bundlesOf = (html) => [...html.matchAll(/<script\b[^>]*\bsrc="(\/[^"]+\?v=[^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
+
+/**
+ * Whether this page's own copy can open at once, before the network answers:
+ * young enough, not one of the pages above, and every bundle it names
+ * already in the cache. A bundle's address does not change with a deploy,
+ * only its ?v=, and the server serves the current build at any ?v=; a copy
+ * whose own build is gone from the cache would run new code against an old
+ * page, so it waits on the network instead.
+ */
+async function instant(url, copy) {
+  if (url.searchParams.has("q") || NEVER_INSTANT.test(url.pathname)) return false;
+  if (Date.now() - Number(copy.headers.get("ug-at") || 0) > INSTANT_FOR) return false;
+  const assets = await caches.open(ASSETS);
+  const have = await Promise.all(bundlesOf(await copy.clone().text()).map((src) => assets.match(src, ANY)));
+  return have.every(Boolean);
+}
+
+/**
+ * A message for the page a navigation is opening. Its window may not be a
+ * client yet when the network answers, so it is looked for a while; the
+ * browser holds the message until the page's scripts are listening.
+ */
+async function tellNew(id, message) {
+  for (let tries = 0; tries < 40; tries += 1) {
+    const client = await self.clients.get(id);
+    if (client) return client.postMessage(message);
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
+
+/**
+ * The copy, now; the network's answer, behind it. A good answer replaces the
+ * copy for next time, and where it says anything the copy did not, the page
+ * is handed it to bring its live parts up to date (client/offline refresh).
+ * An answer that says the page is gone or now behind the login page takes
+ * the copy with it; a server error leaves it be.
+ */
+function openNow(event, url, copy, fetching) {
+  event.waitUntil(
+    fetching.then(
+      async (response) => {
+        downUntil = 0;
+        if (!keepable(response)) {
+          if (response.redirected || [401, 403, 404, 410].includes(response.status)) {
+            await (await caches.open(PAGES)).delete(url.pathname + url.search, ANY);
+          }
+          return;
+        }
+        const html = differs(response, copy) ? await response.clone().text() : null;
+        await keepPage(url, response);
+        if (html) await tellNew(event.resultingClientId, { ug: "fresh", html });
+      },
+      () => {},
+    ),
+  );
+  return copy;
+}
+
 async function page(event) {
   const url = new URL(event.request.url);
-  const hit = await pageCopy(url);
+  // On its way before any cache is opened: a copy that cannot open at once
+  // should not have cost the network its head start.
   // preloadResponse is undefined where navigation preload is unsupported,
   // and settles to undefined where it is supported but not yet enabled.
   const fetching = Promise.resolve(event.preloadResponse).then((pre) => pre || fetch(event.request));
+  const own = await caches.match(url.pathname + url.search, { ...ANY, cacheName: PAGES });
+  // Online, a page seen before opens as it was, at once, and its scripts load
+  // what is live; offline it goes the way below, marked as a copy.
+  if (own && !offlineNow() && (await instant(url, own))) return openNow(event, url, own, fetching);
+  const hit = own || (await pageCopy(url));
   try {
     const response = await race(
       event,
@@ -407,18 +503,23 @@ async function precachePage(path, images) {
     if (!keepable(response)) return;
     const html = await response.clone().text();
     await keep(PAGES, path, response);
-    const srcs = [...html.matchAll(/<script\b[^>]*\bsrc="(\/[^"]+)"/g)].map((m) => m[1]);
-    if (images) srcs.push(...[...html.matchAll(/<(?:img|source)\b[^>]*\b(?:src|srcset)="(\/[^"\s]+)"/g)].map((m) => m[1]));
-    await Promise.all(
-      srcs.map(async (src) => {
-        if (await caches.match(src, { ...ANY, cacheName: ASSETS })) return;
-        const file = await fetch(src);
-        if (file.status === 200) await keep(ASSETS, src, file);
-      }),
-    );
+    await keepFiles(html, images);
   } catch {
     // Offline mid-install: the next visit fills it in.
   }
+}
+
+/** The bundles a page names in a <script src>, and with `images` its pictures, each kept unless already. */
+async function keepFiles(html, images) {
+  const srcs = [...html.matchAll(/<script\b[^>]*\bsrc="(\/[^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
+  if (images) srcs.push(...[...html.matchAll(/<(?:img|source)\b[^>]*\b(?:src|srcset)="(\/[^"\s]+)"/g)].map((m) => m[1]));
+  await Promise.all(
+    srcs.map(async (src) => {
+      if (await caches.match(src, { ...ANY, cacheName: ASSETS })) return;
+      const file = await fetchFor(new Request(src));
+      if (file.status === 200) await keep(ASSETS, src, file);
+    }),
+  );
 }
 
 self.addEventListener("install", (event) => {
@@ -467,11 +568,40 @@ self.addEventListener("fetch", (event) => {
 });
 
 /**
+ * client/offline, once a page has loaded: the pages its header and tab bars
+ * lead to. Each this device has no copy of yet is fetched and kept with its
+ * bundles, so the
+ * first tap on it opens at once too (openNow) rather than only the second.
+ * One with a copy is left alone: opening it refreshes it.
+ */
+async function warm(hrefs) {
+  const pages = await caches.open(PAGES);
+  await Promise.all(
+    hrefs.slice(0, 8).map(async (href) => {
+      const url = new URL(href, self.location.origin);
+      if (url.origin !== self.location.origin || url.searchParams.has("q") || NEVER_INSTANT.test(url.pathname)) return;
+      if (await pages.match(url.pathname + url.search, ANY)) return;
+      try {
+        const response = await fetchFor(new Request(url, { credentials: "same-origin" }));
+        if (!keepable(response)) return;
+        // Its bundles too: a copy opens at once only with them at hand (instant).
+        const html = await response.clone().text();
+        await keepPage(url, response);
+        await keepFiles(html, false);
+      } catch {
+        // Not now: the tap waits on the network, as it always did.
+      }
+    }),
+  );
+}
+
+/**
  * client/offline, on a page loaded before this worker was in charge: the
  * addresses that page already fetched, so the first visit is enough for the
  * next one to open offline.
  */
 self.addEventListener("message", (event) => {
+  if (Array.isArray(event.data?.ugWarm)) return void event.waitUntil(warm(event.data.ugWarm));
   const urls = event.data?.ugSeed;
   if (!Array.isArray(urls)) return;
   event.waitUntil(
