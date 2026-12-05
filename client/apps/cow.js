@@ -5,7 +5,7 @@
  */
 import { dirOf, lineChart } from "../js/chart.js";
 import { el } from "../js/dom.js";
-import { dollars, fiat, percent } from "../js/num.js";
+import { dollars, percent } from "../js/num.js";
 import { loginPath } from "../js/acct.js";
 import { ago, get, noteLine, post, reason, signed, tip, withPasskey } from "./kit.js";
 
@@ -76,13 +76,7 @@ function vaultView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} *
   const fig = el("strong", { class: "ap-fig ap-pnl" });
   const move = el("span", { class: "wl-d" });
   const when = el("span", { class: "ap-dim" });
-  const value = el("strong", {});
-  const exp = el("strong", {});
   const since = m.since ? new Date(m.since).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
-  const paintKpis = () => {
-    value.textContent = fiat(m.equity);
-    exp.textContent = m.exposure ? `${fiat(m.exposure)} · ${(m.equity > 0 ? m.exposure / m.equity : 0).toFixed(1)}×` : "None";
-  };
   /** The figure: PnL and its percent, in the colour of its direction. */
   const paintFig = (/** @type {number} */ pnl, /** @type {number | null} */ pct, /** @type {string} */ over) => {
     fig.textContent = signed(pnl);
@@ -126,27 +120,14 @@ function vaultView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} *
         fig,
         el("span", { class: "ap-pnl-sub" }, move, when, tip("What the trading made. Deposits (+) and withdrawals (−) are not PnL.", true)),
       ),
-      el(
-        "div",
-        { class: "ap-side" },
-        el(
-          "div",
-          { class: "ap-kpis" },
-          el("div", {}, el("span", { text: "Value" }), value),
-          el("div", {}, el("span", { text: "Exposure" }), exp),
-          el("div", {}, el("span", { text: "Open" }), el("strong", { text: String(m.open?.length ?? 0) })),
-        ),
-        charted ? tabs : null,
-      ),
+      charted ? el("div", { class: "ap-side" }, tabs) : null,
     ),
   );
-  paintKpis();
   const ledger = el("p", { class: "ap-dim", text: `${dollars(m.deposited)} deposited${m.withdrawn > 0 ? ` · ${dollars(m.withdrawn)} withdrawn` : ""}.` });
   const emptyNote = m.empty ? el("p", { class: "ap-warn", text: "Empty, so Cow Trader has stopped. Deposit to start again, or delete the vault." }) : null;
 
   if (!charted) {
     const paint = () => {
-      paintKpis();
       paintFig(m.pnl, m.deposited > 0 ? m.pnlPct : null, allOver);
     };
     paint();
@@ -216,7 +197,7 @@ function vaultView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} *
     const n = values.length - 1;
     chart.querySelector("svg")?.after(
       ...[...pins].map(([i, amt]) => {
-        const pin = el("span", { class: `ap-pin ${amt >= 0 ? "ap-pin-in" : "ap-pin-out"}`, text: amt >= 0 ? "+" : "−", title: flowText(amt), "aria-label": flowText(amt) });
+        const pin = el("span", { class: `ap-pin ${amt >= 0 ? "ap-pin-in" : "ap-pin-out"}`, title: flowText(amt), "aria-label": flowText(amt) });
         pin.style.left = `calc(var(--pc-side) + ${i / n} * (100% - 2 * var(--pc-side)))`;
         pin.style.top = `calc(var(--pc-pad) + ${depths?.[i] ?? 0.5} * (100% - 2 * var(--pc-pad)))`;
         return pin;
@@ -227,7 +208,6 @@ function vaultView(/** @type {any} */ m, /** @type {{ onChange?: () => void }} *
   requestAnimationFrame(draw);
   // A moved mark moves the vault's value, and the line's last point (now) with it.
   ticks.push(() => {
-    paintKpis();
     series[series.length - 1] = { at: Date.now(), value: m.equity };
     if (!scrub) draw();
   });

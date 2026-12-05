@@ -321,11 +321,24 @@
   height: 18px;
   border-radius: 50%;
   box-shadow: 0 0 0 2px var(--bg);
-  color: #fff;
-  font-weight: 700;
-  line-height: 1;
   transform: translate(-50%, -50%);
   pointer-events: none;
+}
+
+/* The sign as two bars rather than a glyph, so it sits dead centre at any font: − is the first, + both. */
+.ap-pin::before,
+.ap-pin-in::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: #fff;
+}
+
+.ap-pin-in::after {
+  width: 2px;
+  height: 10px;
 }
 
 .ap-pin-in {
